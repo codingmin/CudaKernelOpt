@@ -55,7 +55,7 @@ struct Args {
     bool profile = false;
     bool csv = false;
     int check = 1;
-    std::vector<std::pair<std::string, std::string>> opts;  // 其它 --key value 选项
+    std::vector<std::pair<std::string, std::string>> opts;
 };
 
 inline int opt_int(const Args& a, const char* key, int def) {
