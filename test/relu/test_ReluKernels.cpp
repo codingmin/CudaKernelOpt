@@ -39,6 +39,7 @@ struct Case {
 constexpr Kernel kKernels[] = {
     {"relu_v0_naive", LaunchReluV0Naive},
     {"relu_v1_fmaxf", LaunchReluV1Fmaxf},
+    {"relu_v2_float4", LaunchReluV2Float4},
 };
 
 constexpr Shape kShapes[] = {

@@ -3,6 +3,7 @@
 
 void LaunchReluV0Naive(const float* x, float* y, int n);
 void LaunchReluV1Fmaxf(const float* x, float* y, int n);
+void LaunchReluV2Float4(const float* x, float* y, int n);
 
 void LaunchReluScalar(const float* x, float* y, int n);
 int ReluGridBlocks256();
