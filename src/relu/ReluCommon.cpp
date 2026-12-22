@@ -100,6 +100,7 @@ std::vector<OpKernelDef> ReluCase::Kernels() const {
       {"relu_v3_gridstride", [this] { LaunchReluV3Gridstride(m_x.Get(), m_y.Get(), m_n); }, 0},
       {"relu_v4_ilp4", [this] { LaunchReluV4Ilp4(m_x.Get(), m_y.Get(), m_n); }, 0},
       {"relu_v5_streaming", [this] { LaunchReluV5Streaming(m_x.Get(), m_y.Get(), m_n); }, 0},
+      {"relu_opt1", [this] { LaunchReluOpt1(m_x.Get(), m_y.Get(), m_n); }, 0},
 #ifdef CUDAKERNELOPTEXERCISE_HAS_CUDNN
       {"cudnn", [this] { LaunchCudnnRelu(m_x.Get(), m_y.Get(), m_n); }, 0, true},
 #endif

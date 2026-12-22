@@ -13,7 +13,7 @@ CudaKernelOptExercise
 ├── docs/
 │   ├── CPP_STYLE_GUIDE.md      # 编码规范（与 CVModelDeploy 一致，含本项目偏离项）
 │   ├── g0_naive.md ~ g3_streamk.md        # GEMM 各版的 ncu 分析
-│   ├── relu_v0_naive.md ~ relu_v5_streaming.md # ReLU 各版的 ncu 分析
+│   ├── relu_v0_naive.md ~ relu_opt1.md    # ReLU 各版的 ncu 分析
 │   └── <op>_v<N>_<variant>.md             # 其他算子同一格式
 ├── ncuFile/                    # ncu 报告（<kernel>.ncu-repz，Nsight Compute 直接打开）
 ├── src/
@@ -40,7 +40,7 @@ CudaKernelOptExercise
 │       ├── ReluKernels.h       # 启动函数声明，纯 host 头
 │       ├── ReluDetail.cuh      # kernel 间共用的 inline __device__ 函数
 │       ├── ReluV0Naive.cu      # 每个 kernel 一个文件，命名 relu_v<N>_<variant>
-│       ├── ...                 # ReluV1Fmaxf ~ ReluV5Streaming
+│       ├── ...                 # ReluV1Fmaxf ~ ReluV5Streaming、ReluOpt1
 │       ├── ReluScalar.cu       # 多版本共用的回退 kernel（未对齐指针）
 │       ├── ReluRef.cu          # 对标库 kernel：cuDNN / Thrust / CUB / copy / memcpy，HAS_<LIB> 宏保护
 │       ├── ReluCommon.h/.cpp   # 形状、校验、注册表，纯 host
@@ -152,6 +152,7 @@ ncu --set full --kernel-name regex:g1_smem --launch-skip 6 --launch-count 1 -o n
 | `relu_v3_gridstride` | 固定 144 block + grid-stride 循环消尾波，负优化 | 896 | 249 | `docs/relu_v3_gridstride.md` |
 | `relu_v4_ilp4` | 循环内 4 条独立 float4 加载提高 MLP，负优化 | 784 | 249 | `docs/relu_v4_ilp4.md` |
 | `relu_v5_streaming` | `__ldcs` / `__stcs` 流式提示，负优化 | 784 | 249 | `docs/relu_v5_streaming.md` |
+| `relu_opt1` | 直接走 v2，指针未对齐退回标量 kernel | 896 | 251 | `docs/relu_opt1.md` |
 
 L2 区间取 `cnn_1x256x56x56`（`./build/relu_bench -s 802816 --rounds 5`），DRAM 区间取 `gen_64M`。RTX 4060 显存理论 272 GB/s，`memcpy` 实测 251 GB/s（92%）；v0 在 DRAM 区间已经等于 `memcpy`，优化只发生在 L2 区间：697 -> 896 GB/s，与 `cub` / `memcpy` 持平，比 cudnn 快 14%。
 
@@ -188,3 +189,22 @@ ncu --set full --kernel-name regex:relu_v2_float4 --launch-count 1 -f -o ncuFile
 | `cublasSgemm` | 参考 | 0.252 | 8.53 | | 1.00 | 6.33 |
 
 1024³ 从 g0 到 g3 共 13 倍，g3 比 cublas 快 10%。g3 的 FMA 管线 60% 活跃、每 scheduler 0.60 FFMA/cycle（寄存器操作数带宽上限 0.65），寄存器分块的 FFMA 路径已经到顶；4096³ 各版本都在 6.2 TFLOPS 左右，受 DRAM 带宽限制，与 cublas 持平。
+
+### RELU
+
+L2 区间取 `./build/relu_bench -s 802816 --rounds 5`，DRAM 区间取 `./build/relu --rounds 3` 的 `gen_64M`，RTX 4060（显存理论 272 GB/s，`memcpy` 251 GB/s）。每版只针对上一版 ncu 实测的瓶颈，细节在 `docs/relu_<kernel>.md`。
+
+| kernel | 消除的瓶颈 | L2 区间 ms | GB/s | 相对上一版 | 相对 v0 | gen_64M GB/s |
+|---|---|---|---|---|---|---|
+| `relu_v0_naive` | 基线：每元素 5 条指令 + 谓词分支；DRAM 区间已到 `memcpy` 上限 | 0.0092 | 697 | 1.00 | 1.00 | 251 |
+| `relu_v1_fmaxf` | 谓词分支：`fmaxf` 编成一条 FMNMX，指令 -12.5% | 0.0082 | 784 | 1.12 | 1.12 | 251 |
+| `relu_v2_float4` | 指令开销：float4 向量化，一线程 4 个元素，指令 -73% | 0.0072 | 896 | 1.14 | 1.28 | 251 |
+| `relu_v3_gridstride` | 固定 grid 消尾波：负优化，驻留 warp 变少，DRAM 区间 -1% | 0.0072 | 896 | 1.00 | 1.28 | 249 |
+| `relu_v4_ilp4` | MLP：负优化，LSU 队列本来就满（lg_throttle） | 0.0082 | 784 | 0.86 | 1.10 | 249 |
+| `relu_v5_streaming` | L2 冲刷：负优化，L2 区间的工作集被提前驱逐 | 0.0082 | 784 | 1.00 | 1.10 | 249 |
+| `relu_opt1` | 选 v2 | 0.0072 | 896 | 1.14 | 1.28 | 251 |
+| `cub` | 参考 | 0.0072 | 896 | | 1.28 | 251 |
+| `memcpy` | roofline | 0.0072 | 896 | | 1.28 | 251 |
+| `cudnn` | 参考 | 0.0082 | 784 | | 1.12 | 251 |
+
+L2 区间从 v0 到 opt1 共 1.28 倍，等于 `cub` 和 `memcpy`，比 cudnn 快 14%；DRAM 区间所有版本都是 251 GB/s，v0 已经到顶，剩下的 8% 是 `memcpy` 也拿不到的显存物理开销。v3 ~ v5 三个负优化说明：DRAM 瓶颈下 block 调度、ILP、缓存策略都不可见，向量化是唯一有效的手段。

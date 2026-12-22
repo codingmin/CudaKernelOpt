@@ -7,6 +7,7 @@ void LaunchReluV2Float4(const float* x, float* y, int n);
 void LaunchReluV3Gridstride(const float* x, float* y, int n);
 void LaunchReluV4Ilp4(const float* x, float* y, int n);
 void LaunchReluV5Streaming(const float* x, float* y, int n);
+void LaunchReluOpt1(const float* x, float* y, int n);
 
 void LaunchReluScalar(const float* x, float* y, int n);
 int ReluGridBlocks256();
