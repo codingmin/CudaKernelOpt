@@ -1,0 +1,6 @@
+#ifndef CUDAKERNELOPTEXERCISE_GEMM_KERNELS_H_
+#define CUDAKERNELOPTEXERCISE_GEMM_KERNELS_H_
+
+void LaunchG0Naive(const float* a, const float* b, float* c, int m, int n, int k);
+
+#endif

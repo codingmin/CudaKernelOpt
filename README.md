@@ -1,51 +1,92 @@
 # CudaKernelOptExercise
 Learn how to improve kernel perf with ncu
 
+## 目录
+
+```
+CudaKernelOptExercise
+├── CMakeLists.txt              # 根构建：C++20/CUDA 20、Release 默认、告警选项、按需加 test/
+├── .clang-format               # Google 基础 + 2 空格 + 100 列，配合 docs/CPP_STYLE_GUIDE.md
+├── .github/workflows/ci.yml    # GitHub Actions：ubuntu-24.04 + CUDA 12.8，构建 + ctest
+├── scripts/run_all.sh          # 配置 + 构建 + ctest + 跑一次 gemm
+├── docs/
+│   ├── CPP_STYLE_GUIDE.md      # 编码规范（与 CVModelDeploy 一致，含本项目偏离项）
+│   └── g0_naive.md             # g0_naive 的 ncu 分析
+├── ncuFile/                    # ncu 报告（.ncu-repz，Nsight Compute 直接打开）
+├── src/
+│   ├── common/
+│   │   ├── CudaCheck.h         # CUDAKERNELOPTEXERCISE_CUDA_CHECK 宏，失败抛 std::runtime_error
+│   │   └── Bench.h             # 命令行解析、计时、随机数据填充，纯 header
+│   └── gemm/
+│       ├── CMakeLists.txt      # gemm_kernels / gemm_common 静态库，gemm / gemm_bench 可执行
+│       ├── GemmKernels.h       # 启动函数声明，纯 host 头
+│       ├── GemmKernels.cu      # 所有手写 kernel 和启动函数，device 代码只放这里
+│       ├── GemmCommon.h/.cpp   # cuBLAS 参考、校验、计时，gemm 和 gemm_bench 共用，纯 host
+│       ├── GemmMain.cpp        # -> build/gemm，固定跑 1024 一组
+│       └── GemmBenchMain.cpp   # -> build/gemm_bench，可配置的 benchmark
+└── test/                       # GoogleTest，目录与 src/ 一一对应
+    ├── CMakeLists.txt          # CudaKernelOptExerciseTests 可执行，注册给 ctest
+    ├── main.cpp                # gtest main
+    ├── GpuTest.h               # GPU 测试基类，无显卡时 GTEST_SKIP
+    ├── common/test_Bench.cpp
+    └── gemm/
+        ├── test_GemmCommon.cpp
+        └── test_GemmKernels.cpp  # 参数化形状测试：block 边界、非方阵、单行/单列、1024、4096
+```
+
 ## 构建
 
-依赖 CUDA Toolkit（含 nvcc）和 CMake >= 3.24。
+依赖 CUDA Toolkit（含 nvcc 和 cuBLAS）、CMake >= 3.28、GoogleTest（Ubuntu：`sudo apt install libgtest-dev`）。
 
 ```
 cmake -S . -B build
 cmake --build build -j
 ```
 
-可执行文件输出到 `build/bin/`（直接放 `build/` 会和子目录的构建目录 `build/gemm/` 同名冲突）。默认按本机显卡的架构编译（`CMAKE_CUDA_ARCHITECTURES=native`）；没有显卡的机器上用 `-DCMAKE_CUDA_ARCHITECTURES=89` 之类的值指定架构。Release 构建带 `-lineinfo`，ncu 能把 SASS 对应回源码行。
+可执行文件输出到 `build/` 根目录，测试可执行在 `build/test/`。默认按本机显卡的架构编译（`CMAKE_CUDA_ARCHITECTURES=native`）；没有显卡的机器上用 `-DCMAKE_CUDA_ARCHITECTURES=89` 之类的值指定架构。Release 构建带 `-lineinfo`，ncu 能把 SASS 对应回源码行。`-DCUDAKERNELOPTEXERCISE_BUILD_TESTS=OFF` 可跳过测试（此时不需要 GoogleTest）。
+
+一键脚本（首次会自动配置，之后增量构建、跑 ctest 和 gemm）：
+
+```
+./scripts/run_all.sh
+```
+
+CI（`.github/workflows/ci.yml`）在 ubuntu-24.04 上装 CUDA 12.8 apt 包和 `libgtest-dev`，以 `-DCMAKE_CUDA_ARCHITECTURES=89` 构建，跑 `ctest`。runner 没有显卡，GPU 测试通过 `GpuTest` 基类自动 `GTEST_SKIP()`，CPU 测试照常执行。
 
 ## GEMM
 
-`gemm/`：C[M x N] = A[M x K] * B[K x N]，行主序，FP32。以 cuBLAS `cublasSgemm` 的结果为参考做正确性校验和性能对比。
+`src/gemm/`：C[M x N] = A[M x K] * B[K x N]，行主序，FP32。以 cuBLAS `cublasSgemm` 的结果为参考做正确性校验和性能对比。
 
 输入先四舍五入到 FP16 可表示的值再以 float 存储，手写 kernel 与 cuBLAS 之间的误差只来自乘加顺序；相对误差 = 最大绝对误差 / 参考结果最大值。cuBLAS 关闭 TF32，按列主序算行主序的 `C[N x M]^T = B^T x A^T`。`cublas*` 是参考本身，不参与校验。
 
-- `gemm/kernels.cu`：所有手写 kernel 和启动函数，device 代码只放在这里，nvcc 编译成静态库 `gemm_kernels`。当前只有最朴素的版本 `g0_naive`：一个线程算一个输出元素，直接从全局内存读 A 的一行和 B 的一列。
-- `gemm/kernels.cuh`：启动函数声明，纯 host 头。
-- `gemm/gemm_common.cuh`：cuBLAS 参考、校验、计时，`gemm` 和 `test_gemm` 共用，纯 host。
-- `gemm/main.cpp` -> `build/bin/gemm`：固定跑 1024 x 1024 x 1024 一组，校验 + 计时，不接受参数。g++ 编译。
-- `gemm/testMain.cpp` -> `build/bin/test_gemm`：无参数时是固定形状矩阵（按 `g0_naive` 的 block 32 x 8 取边界，加非方阵、1024、4096）的正确性测试，只校验不计时；带参数时是可配置的 benchmark。g++ 编译。
+当前只有最朴素的版本 `g0_naive`：一个线程算一个输出元素，直接从全局内存读 A 的一行和 B 的一列，block 32 x 8。分析见 `docs/g0_naive.md`。
 
-新增 kernel：`kernels.cuh` 加一行声明，`kernels.cu` 加 kernel 和启动函数，`GemmCase::kernels()` 注册一项。
+新增 kernel：`GemmKernels.h` 加一行声明，`GemmKernels.cu` 加 kernel（命名 `g<N>_<variant>`）和启动函数 `Launch...`，`GemmCase::Kernels()` 注册一项并给出容差；在 `test/gemm/test_GemmKernels.cpp` 的 `kShapes` 里按需加形状。
 
 ```
-./build/bin/gemm                                # 固定 1024，每个 kernel 校验一次，计时
-./build/bin/test_gemm                           # 固定矩阵（block 边界、非方阵、1024、4096），只校验不计时，失败返回非零
-ctest --test-dir build --output-on-failure      # 同上，通过 ctest 跑
+./build/gemm                                   # 固定 1024 x 1024 x 1024，每个 kernel 校验一次 + 计时，不接受参数
 
-./build/bin/test_gemm -k g0_naive               # 带参数：只跑指定的 kernel（逗号分隔）
-./build/bin/test_gemm -s 1024,4096              # 指定 M=N=K 的规模（不加时默认 4096）
-./build/bin/test_gemm --mnk 100                 # 只跑 M=N=K=100 这一组
-./build/bin/test_gemm -s 1 --m 33 --n 65 --k 17 # 单独指定 M、N、K（-s 只决定重复几组）
-./build/bin/test_gemm --csv                     # CSV 输出
-./build/bin/test_gemm --nocheck                 # 跳过正确性校验
-./build/bin/test_gemm --iters 50 --warmup 10    # 计时次数、预热次数
-./build/bin/test_gemm --rounds 3                # 多轮交错计时，取最好的一轮（屏蔽桌面负载的突发干扰）
-./build/bin/test_gemm --profile                 # 每个 kernel 只启动一次（给 ncu 用）
+./build/gemm_bench                             # 默认 M=N=K=4096，校验 + 计时
+./build/gemm_bench -k g0_naive                 # 只跑指定的 kernel（逗号分隔）
+./build/gemm_bench -s 1024,4096                # 指定 M=N=K 的多组规模
+./build/gemm_bench --mnk 100                   # 只跑 M=N=K=100 这一组
+./build/gemm_bench -s 1 --m 33 --n 65 --k 17   # 单独指定 M、N、K（-s 只决定重复几组）
+./build/gemm_bench --csv                       # CSV 输出
+./build/gemm_bench --nocheck                   # 跳过正确性校验
+./build/gemm_bench --iters 50 --warmup 10      # 计时次数、预热次数
+./build/gemm_bench --rounds 3                  # 多轮交错计时，取最好的一轮（屏蔽桌面负载的突发干扰）
+./build/gemm_bench --profile                   # 每个 kernel 只启动一次（给 ncu 用）
+
+ctest --test-dir build --output-on-failure     # 单元测试
+./build/test/CudaKernelOptExerciseTests         # 直接跑 gtest，可加 --gtest_filter 等
 ```
 
-退出码：校验失败的 kernel 数，全部通过为 0。
+退出码：校验失败的 kernel 数，全部通过为 0；参数错误、CUDA/cuBLAS 失败时打印异常并返回 1。
+
+表格列：`med_ms` 中位数、`min_ms` 最小值、`TFLOPS = 2*M*N*K / med`、`spread = med / min`（大于 1 说明计时受干扰）、`relerr` 相对误差、`ok` 是否通过校验。CSV 每行 `gemm,<kernel>,<MxNxK>,med_ms,min_ms,tflops,ok,spread,relerr`。
 
 用 ncu 看某个 kernel（`--profile` 下只有 1 次启动；不加时是 1 次校验 + warmup + iters 次）。ncu 报告放在 `ncuFile/`（`.ncu-repz`，Nsight Compute 直接打开）：
 
 ```
-ncu --kernel-name regex:g0_naive ./build/bin/test_gemm -k g0_naive -s 2048 --profile
+ncu --kernel-name regex:g0_naive ./build/gemm_bench -k g0_naive -s 2048 --profile
 ```

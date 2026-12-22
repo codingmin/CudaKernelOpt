@@ -1,0 +1,11 @@
+# 基于Google风格，配合 docs/CPP_STYLE_GUIDE.md 使用
+---
+BasedOnStyle: Google
+IndentWidth: 2
+UseTab: Never
+ColumnLimit: 100
+AllowShortFunctionsOnASingleLine: Inline
+AllowShortIfStatementsOnASingleLine: false
+AllowShortLoopsOnASingleLine: false
+SortIncludes: Never
+FixNamespaceComments: false
