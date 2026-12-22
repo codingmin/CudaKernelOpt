@@ -4,6 +4,7 @@ add_library(relu_kernels STATIC
   ReluV2Float4.cu
   ReluV3Gridstride.cu
   ReluV4Ilp4.cu
+  ReluV5Streaming.cu
   ReluScalar.cu
   ReluRef.cu
 )

@@ -42,6 +42,7 @@ constexpr Kernel kKernels[] = {
     {"relu_v2_float4", LaunchReluV2Float4},
     {"relu_v3_gridstride", LaunchReluV3Gridstride},
     {"relu_v4_ilp4", LaunchReluV4Ilp4},
+    {"relu_v5_streaming", LaunchReluV5Streaming},
 };
 
 constexpr Shape kShapes[] = {
