@@ -1,5 +1,5 @@
-# CudaKernelOptExercise
-Learn how to improve kernel perf with ncu
+# CudaKernelOpt
+Some Common Opeators From Naive to SOTA
 
 ## 目录
 
