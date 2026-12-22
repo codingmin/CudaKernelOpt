@@ -46,6 +46,7 @@ constexpr Shape kShapes[] = {
 constexpr Kernel kKernels[] = {
     {"g0_naive", LaunchG0Naive},
     {"g1_smem", LaunchG1Smem},
+    {"g2_dbuf", LaunchG2Dbuf},
 };
 
 std::vector<Case> Cases() {

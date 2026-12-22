@@ -12,7 +12,8 @@ CudaKernelOptExercise
 ├── docs/
 │   ├── CPP_STYLE_GUIDE.md      # 编码规范（与 CVModelDeploy 一致，含本项目偏离项）
 │   ├── g0_naive.md             # g0_naive 的 ncu 分析
-│   └── g1_smem.md              # g1_smem 的 ncu 分析
+│   ├── g1_smem.md              # g1_smem 的 ncu 分析
+│   └── g2_dbuf.md              # g2_dbuf 的 ncu 分析
 ├── ncuFile/                    # ncu 报告（.ncu-repz，Nsight Compute 直接打开）
 ├── src/
 │   ├── common/
@@ -66,6 +67,7 @@ CI（`.github/workflows/ci.yml`）在 ubuntu-24.04 上装 CUDA 12.8 apt 包和 `
 |---|---|---|---|
 | `g0_naive` | 一线程一输出，直接读全局内存，block 32 x 8 | 0.72 | `docs/g0_naive.md` |
 | `g1_smem` | 128 x 128 x 8 tile 经 float4 搬进 shared memory，256 线程每线程 8 x 8 寄存器块，单缓冲 | 6.32 | `docs/g1_smem.md` |
+| `g2_dbuf` | `cp.async` 双缓冲 + B 列交错映射，全局加载延迟被计算遮住，无 bank conflict | 8.00 | `docs/g2_dbuf.md` |
 
 `g0_naive` 保留作为基线。所有版本在 1024³ 上以 `cublasSgemm`（8.5 TFLOPS）为目标。
 

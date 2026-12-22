@@ -131,6 +131,7 @@ std::vector<KernelDef> GemmCase::Kernels() const {
   return {
       {"g0_naive", [this] { LaunchG0Naive(m_a, m_b, m_c, m_m, m_n, m_k); }, 1e-5},
       {"g1_smem", [this] { LaunchG1Smem(m_a, m_b, m_c, m_m, m_n, m_k); }, 1e-5},
+      {"g2_dbuf", [this] { LaunchG2Dbuf(m_a, m_b, m_c, m_m, m_n, m_k); }, 1e-5},
       {"cublasSgemm", [this] { CublasSgemm(m_c); }, 1e-5},
   };
 }
