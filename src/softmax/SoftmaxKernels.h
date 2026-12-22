@@ -12,6 +12,7 @@ void LaunchSoftmaxV7WarpFloat4(const float* x, float* y, int rows, int cols);
 void LaunchSoftmaxV8Split2(const float* x, float* y, int rows, int cols);
 void LaunchSoftmaxV9Reg16(const float* x, float* y, int rows, int cols);
 void LaunchSoftmaxV10L2tile(const float* x, float* y, int rows, int cols);
+void LaunchSoftmaxV11TileFused(const float* x, float* y, int rows, int cols);
 
 void LaunchCudnnSoftmax(const float* x, float* y, int rows, int cols);
 void LaunchCubSoftmax(const float* x, float* y, int rows, int cols);
