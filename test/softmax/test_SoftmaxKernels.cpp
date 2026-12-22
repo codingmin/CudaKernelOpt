@@ -48,6 +48,7 @@ constexpr Kernel kKernels[] = {
     {"softmax_v3_online", LaunchSoftmaxV3Online, 1},
     {"softmax_v4_warp", LaunchSoftmaxV4Warp, 1},
     {"softmax_v5_fastexp", LaunchSoftmaxV5Fastexp, 10},
+    {"softmax_v6_split", LaunchSoftmaxV6Split, 1},
 };
 
 constexpr int kCols[] = {
