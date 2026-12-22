@@ -2,6 +2,7 @@
 #define CUDAKERNELOPTEXERCISE_RELU_KERNELS_H_
 
 void LaunchReluV0Naive(const float* x, float* y, int n);
+void LaunchReluV1Fmaxf(const float* x, float* y, int n);
 
 void LaunchReluScalar(const float* x, float* y, int n);
 int ReluGridBlocks256();

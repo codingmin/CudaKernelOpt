@@ -13,7 +13,7 @@ CudaKernelOptExercise
 ├── docs/
 │   ├── CPP_STYLE_GUIDE.md      # 编码规范（与 CVModelDeploy 一致，含本项目偏离项）
 │   ├── g0_naive.md ~ g3_streamk.md        # GEMM 各版的 ncu 分析
-│   ├── relu_v0_naive.md                   # ReLU v0 的 ncu 分析
+│   ├── relu_v0_naive.md ~ relu_v1_fmaxf.md # ReLU 各版的 ncu 分析
 │   └── <op>_v<N>_<variant>.md             # 其他算子同一格式
 ├── ncuFile/                    # ncu 报告（<kernel>.ncu-repz，Nsight Compute 直接打开）
 ├── src/
@@ -40,6 +40,7 @@ CudaKernelOptExercise
 │       ├── ReluKernels.h       # 启动函数声明，纯 host 头
 │       ├── ReluDetail.cuh      # kernel 间共用的 inline __device__ 函数
 │       ├── ReluV0Naive.cu      # 每个 kernel 一个文件，命名 relu_v<N>_<variant>
+│       ├── ...                 # ReluV1Fmaxf
 │       ├── ReluScalar.cu       # 多版本共用的回退 kernel（未对齐指针）
 │       ├── ReluRef.cu          # 对标库 kernel：cuDNN / Thrust / CUB / copy / memcpy，HAS_<LIB> 宏保护
 │       ├── ReluCommon.h/.cpp   # 形状、校验、注册表，纯 host
@@ -146,8 +147,9 @@ ncu --set full --kernel-name regex:g1_smem --launch-skip 6 --launch-count 1 -o n
 | kernel | 做法 | L2 区间 GB/s | DRAM 区间 GB/s | 分析 |
 |---|---|---|---|---|
 | `relu_v0_naive` | 一线程一元素，`x > 0 ? x : 0` | 697 | 251 | `docs/relu_v0_naive.md` |
+| `relu_v1_fmaxf` | 条件判断换成 `fmaxf(x, 0.f)`，去掉谓词分支，指令 -12.5% | 784 | 251 | `docs/relu_v1_fmaxf.md` |
 
-L2 区间取 `cnn_1x256x56x56`（`./build/relu_bench -s 802816 --rounds 5`），DRAM 区间取 `gen_64M`。RTX 4060 显存理论 272 GB/s，`memcpy` 实测 251 GB/s（92%）；v0 在 DRAM 区间已经等于 `memcpy`，优化空间只在 L2 区间。
+L2 区间取 `cnn_1x256x56x56`（`./build/relu_bench -s 802816 --rounds 5`），DRAM 区间取 `gen_64M`。RTX 4060 显存理论 272 GB/s，`memcpy` 实测 251 GB/s（92%）；v0 在 DRAM 区间已经等于 `memcpy`，优化只发生在 L2 区间：697 -> 784 GB/s，与 cudnn 持平。
 
 新增 kernel：`ReluKernels.h` 加一行声明，新建 `ReluV<N><Variant>.cu` 放 kernel（命名 `relu_v<N>_<variant>`）和启动函数 `LaunchRelu...`，加进 `src/relu/CMakeLists.txt`，`ReluCase::Kernels()` 注册一项并给出容差；在 `test/relu/test_ReluKernels.cpp` 的 `kKernels` 里加一项，会自动跑 `kShapes` 的全部形状。
 
@@ -155,7 +157,7 @@ L2 区间取 `cnn_1x256x56x56`（`./build/relu_bench -s 802816 --rounds 5`），
 ./build/relu                                    # 固定 8 组形状，每个 kernel 校验一次 + 计时，参数同 relu_bench
 ./build/relu --rounds 3 --csv
 ./build/relu_bench                              # 默认 n = 2^26，校验 + 计时
-./build/relu_bench -k relu_v0_naive            # 只跑指定的 kernel（逗号分隔）
+./build/relu_bench -k relu_v1_fmaxf            # 只跑指定的 kernel（逗号分隔）
 ./build/relu_bench -s 802816,67108864           # 多组 n
 ./build/relu_bench --rounds 5                   # 多轮取最好
 ./build/relu_bench --profile                    # 每个 kernel 只启动一次（给 ncu 用）
@@ -164,7 +166,7 @@ L2 区间取 `cnn_1x256x56x56`（`./build/relu_bench -s 802816 --rounds 5`），
 表格列：`med_ms`、`min_ms`、`GB/s = 8n / med`、`spread`、`relerr`（手写 kernel 恒为 0）、`ok`。CSV 每行 `relu,<kernel>,<n>,med_ms,min_ms,gb_s,ok,spread,relerr`。
 
 ```
-ncu --set full --kernel-name regex:relu_v0_naive --launch-count 1 -f -o ncuFile/relu_v0_naive ./build/relu_bench -k relu_v0_naive -s 67108864 --profile
+ncu --set full --kernel-name regex:relu_v1_fmaxf --launch-count 1 -f -o ncuFile/relu_v1_fmaxf ./build/relu_bench -k relu_v1_fmaxf -s 67108864 --profile
 ```
 
 `docs/relu_*.md` 里的 ncu 数据都按这条命令采集（`-k`、`-s`、报告名换成对应版本），DRAM 区间用 `-s 67108864`。

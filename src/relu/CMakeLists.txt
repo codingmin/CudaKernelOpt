@@ -1,5 +1,6 @@
 add_library(relu_kernels STATIC
   ReluV0Naive.cu
+  ReluV1Fmaxf.cu
   ReluScalar.cu
   ReluRef.cu
 )
