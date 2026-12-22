@@ -2,6 +2,7 @@ add_library(relu_kernels STATIC
   ReluV0Naive.cu
   ReluV1Fmaxf.cu
   ReluV2Float4.cu
+  ReluV3Gridstride.cu
   ReluScalar.cu
   ReluRef.cu
 )
