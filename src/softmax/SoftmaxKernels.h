@@ -17,6 +17,7 @@ void LaunchSoftmaxV12RegScalar(const float* x, float* y, int rows, int cols);
 void LaunchSoftmaxV13WarpMulti(const float* x, float* y, int rows, int cols);
 void LaunchSoftmaxV14WarpInterleave(const float* x, float* y, int rows, int cols);
 void LaunchSoftmaxV15WarpExact(const float* x, float* y, int rows, int cols);
+void LaunchSoftmaxV16RegInterleave(const float* x, float* y, int rows, int cols);
 
 void LaunchCudnnSoftmax(const float* x, float* y, int rows, int cols);
 void LaunchCubSoftmax(const float* x, float* y, int rows, int cols);
