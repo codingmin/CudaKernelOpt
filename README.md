@@ -13,7 +13,7 @@ CudaKernelOptExercise
 ├── docs/
 │   ├── CPP_STYLE_GUIDE.md      # 编码规范（与 CVModelDeploy 一致，含本项目偏离项）
 │   ├── g0_naive.md ~ g3_streamk.md        # GEMM 各版的 ncu 分析
-│   ├── relu_v0_naive.md ~ relu_v3_gridstride.md # ReLU 各版的 ncu 分析
+│   ├── relu_v0_naive.md ~ relu_v4_ilp4.md # ReLU 各版的 ncu 分析
 │   └── <op>_v<N>_<variant>.md             # 其他算子同一格式
 ├── ncuFile/                    # ncu 报告（<kernel>.ncu-repz，Nsight Compute 直接打开）
 ├── src/
@@ -40,7 +40,7 @@ CudaKernelOptExercise
 │       ├── ReluKernels.h       # 启动函数声明，纯 host 头
 │       ├── ReluDetail.cuh      # kernel 间共用的 inline __device__ 函数
 │       ├── ReluV0Naive.cu      # 每个 kernel 一个文件，命名 relu_v<N>_<variant>
-│       ├── ...                 # ReluV1Fmaxf ~ ReluV3Gridstride
+│       ├── ...                 # ReluV1Fmaxf ~ ReluV4Ilp4
 │       ├── ReluScalar.cu       # 多版本共用的回退 kernel（未对齐指针）
 │       ├── ReluRef.cu          # 对标库 kernel：cuDNN / Thrust / CUB / copy / memcpy，HAS_<LIB> 宏保护
 │       ├── ReluCommon.h/.cpp   # 形状、校验、注册表，纯 host
@@ -150,6 +150,7 @@ ncu --set full --kernel-name regex:g1_smem --launch-skip 6 --launch-count 1 -o n
 | `relu_v1_fmaxf` | 条件判断换成 `fmaxf(x, 0.f)`，去掉谓词分支，指令 -12.5% | 784 | 251 | `docs/relu_v1_fmaxf.md` |
 | `relu_v2_float4` | 一线程一个 float4，128 位加载 / 写回，尾部标量处理，指令 -73% | 896 | 251 | `docs/relu_v2_float4.md` |
 | `relu_v3_gridstride` | 固定 144 block + grid-stride 循环消尾波，负优化 | 896 | 249 | `docs/relu_v3_gridstride.md` |
+| `relu_v4_ilp4` | 循环内 4 条独立 float4 加载提高 MLP，负优化 | 784 | 249 | `docs/relu_v4_ilp4.md` |
 
 L2 区间取 `cnn_1x256x56x56`（`./build/relu_bench -s 802816 --rounds 5`），DRAM 区间取 `gen_64M`。RTX 4060 显存理论 272 GB/s，`memcpy` 实测 251 GB/s（92%）；v0 在 DRAM 区间已经等于 `memcpy`，优化只发生在 L2 区间：697 -> 896 GB/s，与 `cub` / `memcpy` 持平，比 cudnn 快 14%。
 

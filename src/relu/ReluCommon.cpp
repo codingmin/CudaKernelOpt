@@ -98,6 +98,7 @@ std::vector<OpKernelDef> ReluCase::Kernels() const {
       {"relu_v1_fmaxf", [this] { LaunchReluV1Fmaxf(m_x.Get(), m_y.Get(), m_n); }, 0},
       {"relu_v2_float4", [this] { LaunchReluV2Float4(m_x.Get(), m_y.Get(), m_n); }, 0},
       {"relu_v3_gridstride", [this] { LaunchReluV3Gridstride(m_x.Get(), m_y.Get(), m_n); }, 0},
+      {"relu_v4_ilp4", [this] { LaunchReluV4Ilp4(m_x.Get(), m_y.Get(), m_n); }, 0},
 #ifdef CUDAKERNELOPTEXERCISE_HAS_CUDNN
       {"cudnn", [this] { LaunchCudnnRelu(m_x.Get(), m_y.Get(), m_n); }, 0, true},
 #endif
