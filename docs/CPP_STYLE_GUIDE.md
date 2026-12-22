@@ -214,7 +214,7 @@ if (row >= m || col >= n) {
 - 多算子共用的 harness：`common/OpBench.h`（`OpKernelDef` 注册项、`SelectOpKernels` / `VerifyOpKernels` / `BenchOpKernels` / `RunOpCase`，Case 需要提供 `Kernels()`、`ClearOutput()`、`Verify(name, tol)`、`RelErr()`、`Metric()`）、`common/DeviceBuffer.h`（RAII 设备缓冲）、`common/CudnnHandle.h`（cuDNN 句柄与描述符 RAII）。
 - nvcc 不识别 `-Wall`，告警统一用 `-Xcompiler -Wall,-Wextra`（根 `CMakeLists.txt`，CXX 和 CUDA 各用一条 genex，不能用 `;` 合并）。
 - 默认 `CMAKE_CUDA_ARCHITECTURES=native`；无显卡的机器（如 CI）用 `-DCMAKE_CUDA_ARCHITECTURES=89` 指定。
-- `scripts/run_all.sh`：配置 + 构建 + ctest + 跑一次 `gemm`；CI（`.github/workflows/ci.yml`）用 CUDA 12.8 apt 包在 ubuntu-24.04 上做同样的事。
+- `scripts/run_all.sh`：配置 + 构建 + ctest + 跑一次 `gemm` / `relu` / `softmax`；CI（`.github/workflows/ci.yml`）用 CUDA 12.8 apt 包在 ubuntu-24.04 上做同样的事。
 - 新源文件加进所在目录的 `CMakeLists.txt`；根 `CMakeLists.txt` 已声明 `project(... CXX CUDA)`。
 
 ## 14. Code Review 自检清单

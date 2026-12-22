@@ -9,6 +9,8 @@ add_executable(CudaKernelOptExerciseTests
   gemm/test_GemmKernels.cpp
   relu/test_ReluCommon.cpp
   relu/test_ReluKernels.cpp
+  softmax/test_SoftmaxCommon.cpp
+  softmax/test_SoftmaxKernels.cpp
 )
 
 target_include_directories(CudaKernelOptExerciseTests PRIVATE
@@ -16,7 +18,7 @@ target_include_directories(CudaKernelOptExerciseTests PRIVATE
   ${CMAKE_SOURCE_DIR}/test
 )
 target_link_libraries(CudaKernelOptExerciseTests PRIVATE
-  GTest::gtest gemm_common relu_common CUDA::cudart CUDA::cublas
+  GTest::gtest gemm_common relu_common softmax_common CUDA::cudart CUDA::cublas
 )
 add_test(NAME CudaKernelOptExerciseTests COMMAND CudaKernelOptExerciseTests)
 

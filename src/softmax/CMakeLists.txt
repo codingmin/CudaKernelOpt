@@ -1,0 +1,48 @@
+add_library(softmax_kernels STATIC
+  SoftmaxV0Naive.cu
+  SoftmaxRef.cu
+)
+
+target_include_directories(softmax_kernels
+  PUBLIC ${PROJECT_SOURCE_DIR}/src
+)
+
+target_link_libraries(softmax_kernels
+  PUBLIC CUDA::cudart
+)
+
+if(CUDAKERNELOPTEXERCISE_HAS_CUDNN)
+  target_compile_definitions(softmax_kernels PUBLIC CUDAKERNELOPTEXERCISE_HAS_CUDNN)
+  target_link_libraries(softmax_kernels PUBLIC cudnn_handle)
+endif()
+
+if(CUDAKERNELOPTEXERCISE_HAS_CUB)
+  target_compile_definitions(softmax_kernels PUBLIC CUDAKERNELOPTEXERCISE_HAS_CUB)
+  target_link_libraries(softmax_kernels PUBLIC CudaKernelOptExercise::cccl)
+endif()
+
+add_library(softmax_common STATIC
+  SoftmaxCommon.cpp
+)
+
+target_include_directories(softmax_common
+  PUBLIC ${PROJECT_SOURCE_DIR}/src
+)
+
+target_link_libraries(softmax_common
+  PUBLIC softmax_kernels
+)
+
+add_executable(softmax SoftmaxMain.cpp)
+target_link_libraries(softmax
+  PRIVATE softmax_common
+)
+
+add_executable(softmax_bench SoftmaxBenchMain.cpp)
+target_link_libraries(softmax_bench
+  PRIVATE softmax_common
+)
+
+set_target_properties(softmax softmax_bench PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+
+reference_rpath(softmax softmax_bench)

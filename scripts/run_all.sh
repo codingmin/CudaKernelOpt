@@ -20,3 +20,6 @@ echo "==== run gemm ===="
 
 echo "==== run relu ===="
 "$BUILD_DIR/relu"
+
+echo "==== run softmax ===="
+"$BUILD_DIR/softmax" -k softmax_v0_naive,cudnn,copy

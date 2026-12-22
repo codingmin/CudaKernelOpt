@@ -33,6 +33,7 @@ include(${PROJECT_SOURCE_DIR}/cmake/References.cmake)
 add_subdirectory(src/common)
 add_subdirectory(src/gemm)
 add_subdirectory(src/relu)
+add_subdirectory(src/softmax)
 
 option(CUDAKERNELOPTEXERCISE_BUILD_TESTS "Build unit tests" ON)
 if(CUDAKERNELOPTEXERCISE_BUILD_TESTS)

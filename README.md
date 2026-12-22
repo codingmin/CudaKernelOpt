@@ -9,11 +9,12 @@ CudaKernelOptExercise
 ├── cmake/References.cmake      # 可选对标库：cuDNN / CUTLASS / CUB 探测，找不到就只编手写 kernel
 ├── .clang-format               # Google 基础 + 2 空格 + 100 列，配合 docs/CPP_STYLE_GUIDE.md
 ├── .github/workflows/ci.yml    # GitHub Actions：ubuntu-24.04 + CUDA 12.8，构建 + ctest
-├── scripts/run_all.sh          # 配置 + 构建 + ctest + 跑一次 gemm / relu
+├── scripts/run_all.sh          # 配置 + 构建 + ctest + 跑一次 gemm / relu / softmax
 ├── docs/
 │   ├── CPP_STYLE_GUIDE.md      # 编码规范（与 CVModelDeploy 一致，含本项目偏离项）
 │   ├── g0_naive.md ~ g3_streamk.md        # GEMM 各版的 ncu 分析
 │   ├── relu_v0_naive.md ~ relu_opt1.md    # ReLU 各版的 ncu 分析
+│   ├── softmax_v0_naive.md                # Softmax v0 的 ncu 分析
 │   └── <op>_v<N>_<variant>.md             # 其他算子同一格式
 ├── ncuFile/                    # ncu 报告（<kernel>.ncu-repz，Nsight Compute 直接打开）
 ├── src/
@@ -35,24 +36,34 @@ CudaKernelOptExercise
 │   │   ├── GemmCommon.h/.cpp   # cuBLAS 参考、校验、计时，gemm 和 gemm_bench 共用，纯 host
 │   │   ├── GemmMain.cpp        # -> build/gemm，固定跑 1024 一组
 │   │   └── GemmBenchMain.cpp   # -> build/gemm_bench，可配置的 benchmark
-│   └── relu/                   # y = max(x, 0)，对标 cuDNN / Thrust / CUB
-│       ├── CMakeLists.txt      # relu_kernels / relu_common 静态库，relu / relu_bench 可执行
-│       ├── ReluKernels.h       # 启动函数声明，纯 host 头
-│       ├── ReluDetail.cuh      # kernel 间共用的 inline __device__ 函数
-│       ├── ReluV0Naive.cu      # 每个 kernel 一个文件，命名 relu_v<N>_<variant>
-│       ├── ...                 # ReluV1Fmaxf ~ ReluV5Streaming、ReluOpt1
-│       ├── ReluScalar.cu       # 多版本共用的回退 kernel（未对齐指针）
-│       ├── ReluRef.cu          # 对标库 kernel：cuDNN / Thrust / CUB / copy / memcpy，HAS_<LIB> 宏保护
-│       ├── ReluCommon.h/.cpp   # 形状、校验、注册表，纯 host
-│       ├── ReluMain.cpp        # -> build/relu，固定 8 组形状
-│       └── ReluBenchMain.cpp   # -> build/relu_bench，可配置的 benchmark
+│   ├── relu/                   # y = max(x, 0)，对标 cuDNN / Thrust / CUB
+│   │   ├── CMakeLists.txt      # relu_kernels / relu_common 静态库，relu / relu_bench 可执行
+│   │   ├── ReluKernels.h       # 启动函数声明，纯 host 头
+│   │   ├── ReluDetail.cuh      # kernel 间共用的 inline __device__ 函数
+│   │   ├── ReluV0Naive.cu      # 每个 kernel 一个文件，命名 relu_v<N>_<variant>
+│   │   ├── ...                 # ReluV1Fmaxf ~ ReluV5Streaming、ReluOpt1
+│   │   ├── ReluScalar.cu       # 多版本共用的回退 kernel（未对齐指针）
+│   │   ├── ReluRef.cu          # 对标库 kernel：cuDNN / Thrust / CUB / copy / memcpy，HAS_<LIB> 宏保护
+│   │   ├── ReluCommon.h/.cpp   # 形状、校验、注册表，纯 host
+│   │   ├── ReluMain.cpp        # -> build/relu，固定 8 组形状
+│   │   └── ReluBenchMain.cpp   # -> build/relu_bench，可配置的 benchmark
+│   ├── softmax/                # y = softmax(x)，按行归一化，对标 cuDNN / CUB
+│   │   ├── CMakeLists.txt      # softmax_kernels / softmax_common 静态库，softmax / softmax_bench 可执行
+│   │   ├── SoftmaxKernels.h    # 启动函数声明，纯 host 头
+│   │   ├── SoftmaxDetail.cuh   # kernel 间共用的 inline __device__ 函数和 Launch 模板声明
+│   │   ├── SoftmaxV0Naive.cu   # 每个 kernel 一个文件，命名 softmax_v<N>_<variant>
+│   │   ├── SoftmaxRef.cu       # 对标库 kernel：cuDNN / CUB / copy，HAS_<LIB> 宏保护
+│   │   ├── SoftmaxCommon.h/.cpp # 形状、校验、注册表，纯 host
+│   │   ├── SoftmaxMain.cpp     # -> build/softmax，固定 9 组形状
+│   │   └── SoftmaxBenchMain.cpp # -> build/softmax_bench，可配置的 benchmark
 └── test/                       # GoogleTest，目录与 src/ 一一对应
     ├── CMakeLists.txt          # CudaKernelOptExerciseTests 可执行，注册给 ctest
     ├── main.cpp                # gtest main
     ├── GpuTest.h               # GPU 测试基类，无显卡时 GTEST_SKIP
     ├── common/                 # test_Bench / test_DeviceBuffer / test_OpBench
     ├── gemm/                   # test_GemmCommon / test_GemmKernels
-    └── relu/                   # test_ReluCommon / test_ReluKernels：每个 kernel x 形状 x 输入模式 x 对齐模式的参数化测试
+    ├── relu/                   # test_ReluCommon / test_ReluKernels：每个 kernel x 形状 x 输入模式 x 对齐模式的参数化测试
+    └── softmax/                # test_SoftmaxCommon / test_SoftmaxKernels：每个 kernel x 形状 x 输入模式 x 运行模式（原地 / 未对齐）的参数化测试
 ```
 ## 构建
 
@@ -175,6 +186,40 @@ ncu --set full --kernel-name regex:relu_v2_float4 --launch-count 1 -f -o ncuFile
 ```
 
 `docs/relu_*.md` 里的 ncu 数据都按这条命令采集（`-k`、`-s`、报告名换成对应版本），DRAM 区间用 `-s 67108864`。
+
+## SOFTMAX
+
+`src/softmax/`：y = exp(x - max) / sum(exp(x - max))，沿每行（cols 维）归一化，FP32。v0 三遍循环 3 读 1 写 16n 字节，上限是 `copy` 的一半；优化先把流量降到 1 读 1 写 8n 字节（online 归约、L2 分块、整行进寄存器），再压 L2 区间的指令数和 sector 数。以 cuDNN `cudnnSoftmaxForward`、CUB `DeviceSegmentedReduce` 为库参考，手写 `copy` 为 roofline。手写 kernel 与 cuDNN 的结果比较，容差 atol 1e-7 / rtol 1e-5（v5 的 `__expf` 放宽 10 倍）。`cudnn` / `cub` / `copy` 都是参考，不参与校验。
+
+固定 9 组形状覆盖三个区间：`llm_vocab_512x128256`（526 MB，一行 513 KB 放不进 L2）、`cnn_nchw_16x64x56x56`（3.2M x 64，1.6 GB）、`cnn_nchw_16x128x28x28`（12544 x 128，13 MB）、`llm_hidden_4096x4096`（134 MB，一行 16 KB 留在 L1 / L2）、`attn_1x8x2048x2048`（268 MB）走 DRAM；`llm_vocab_8x128256`、`gen_1024x1024`（各 8 MB）全在 24 MB L2 里；`llm_vocab_1x128256`、`cnn_cls_16x1000` 只有 1 ~ 16 行，是启动延迟主导。
+
+按优化顺序逐版推进，每版一个 kernel、一份 ncu 报告（`ncuFile/<kernel>.ncu-repz`）和一份分析（`docs/<kernel>.md`），下一版只针对上一版 ncu 实测的瓶颈。各版只在自己的列数区间有收益，三列取 DRAM 区间的 512x128256 和 L2 区间的 12544x128、1024x1001：
+
+| kernel | 做法 | 512x128256 GB/s | 12544x128 GB/s | 1024x1001 GB/s | 分析 |
+|---|---|---|---|---|---|
+| `softmax_v0_naive` | 一行一个 block，三遍循环直接读写全局内存，3 读 1 写 | 126 | 172 | 465 | `docs/softmax_v0_naive.md` |
+
+三列取 `./build/softmax_bench -s 512x128256,12544x128,1024x1001 --rounds 3` 的 med：512x128256（526 MB，一行 513 KB 放不进 L2）走 DRAM，12544x128（13 MB）、1024x1001（8 MB）全在 24 MB L2 里。RTX 4060 显存实测 `copy` 249 GB/s，L2 驻留时 890 ~ 1020 GB/s。v0 在 DRAM 区间是 `copy` 的 51%（3 读 1 写 16n 字节），128 列只有 `copy` 的 17%（一个 block 256 线程只有 32 个有活干）。
+
+新增 kernel：`SoftmaxKernels.h` 加一行声明，新建 `SoftmaxV<N><Variant>.cu` 放 kernel（命名 `softmax_v<N>_<variant>`）、它的常量和启动函数 `Launch...`，并加进 `src/softmax/CMakeLists.txt`，`SoftmaxCase::Kernels()` 注册一项并给出容差；在 `test/softmax/test_SoftmaxKernels.cpp` 的 `kKernels` 里加一项，会自动跑全部形状、输入模式和运行模式。
+
+```
+./build/softmax                                   # 固定 9 组形状，每个 kernel 校验一次 + 计时，参数同 softmax_bench
+./build/softmax --rounds 3 --csv
+./build/softmax_bench                             # 默认 512x128256，校验 + 计时
+./build/softmax_bench -k softmax_v0_naive         # 只跑指定的 kernel（逗号分隔）
+./build/softmax_bench -s 512x128256,1024x1001     # 多组 rows x cols
+./build/softmax_bench --rounds 3                  # 多轮取最好
+./build/softmax_bench --profile                   # 每个 kernel 只启动一次（给 ncu 用）
+```
+
+表格列：`med_ms`、`min_ms`、`GB/s = rows x cols x 8 / med`（按 1 读 1 写的流量算）、`spread`、`relerr`（按容差归一化的最大误差，1.00 刚好通过）、`ok`。CSV 每行 `softmax,<kernel>,<shape>,med_ms,min_ms,gb_s,ok,spread,relerr`。
+
+```
+ncu --set full --kernel-name regex:softmax --launch-count 1 -f -o ncuFile/softmax_v0_naive ./build/softmax_bench -k softmax_v0_naive -s 512x128256 --profile
+```
+
+`docs/softmax_*.md` 里的 ncu 数据都按第一条命令采集（`-k`、`-s`、报告名换成对应版本）。`cnn_nchw_16x64x56x56` 上 `cub` 在本机 OOM（x / y / ref 2.5 GB + cub 的 exp 缓冲 0.8 GB，桌面占了 4 GB 显存），这一行没有数；`./build/softmax` 全量跑需要 7.4 GB 空闲显存，`scripts/run_all.sh` 只跑 `-k softmax_v0_naive,cudnn,copy`。
 
 ## 性能变化
 

@@ -1,0 +1,10 @@
+#ifndef CUDAKERNELOPTEXERCISE_SOFTMAX_KERNELS_H_
+#define CUDAKERNELOPTEXERCISE_SOFTMAX_KERNELS_H_
+
+void LaunchSoftmaxV0Naive(const float* x, float* y, int rows, int cols);
+
+void LaunchCudnnSoftmax(const float* x, float* y, int rows, int cols);
+void LaunchCubSoftmax(const float* x, float* y, int rows, int cols);
+void LaunchCopy4(const float* x, float* y, int rows, int cols);
+
+#endif
