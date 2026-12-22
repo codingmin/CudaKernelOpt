@@ -156,11 +156,11 @@ cuBLAS 调用用 `CheckCublas(status, "cublasSgemm")`。kernel 启动后用 `cud
 
 ### 9.3 Kernel
 
-- 文件：所有 `__global__` kernel 和启动函数放 `src/gemm/GemmKernels.cu`，编译成静态库 `gemm_kernels`；`.cpp` 由 g++ 编译，不能出现 `__global__` 或 `<<<>>>`。
+- 文件：每个 kernel 一个 `src/gemm/GemmG<N><Variant>.cu`（常量、`__global__` kernel、启动函数），cp.async 封装在 `GemmCpAsync.cuh`，声明统一在 `GemmKernels.h`，一起编译成静态库 `gemm_kernels`；`.cpp` 由 g++ 编译，不能出现 `__global__` 或 `<<<>>>`。
 - 命名：`g<N>_<variant>`（偏离项 D7），启动函数 `Launch` + PascalCase kernel 名。
 - 入口指针加 `const` 和 `__restrict__`，边界检查必须存在（`if (row >= m || col >= n) return;`）。
 - 启动配置常量（tile 尺寸）用 `constexpr` 放匿名命名空间。
-- 新增 kernel：`GemmKernels.h` 加一行声明，`GemmKernels.cu` 加 kernel 和启动函数，`GemmCase::Kernels()` 注册一项并给出容差。
+- 新增 kernel：`GemmKernels.h` 加一行声明，新建 `GemmG<N><Variant>.cu` 放 kernel 和启动函数并加进 `CMakeLists.txt`，`GemmCase::Kernels()` 注册一项并给出容差。
 
 ### 9.4 正确性校验
 
@@ -171,7 +171,7 @@ cuBLAS 调用用 `CheckCublas(status, "cublasSgemm")`。kernel 启动后用 `cud
 ### 9.5 性能修改流程
 
 1. `ncu --profile` 取基线 → 2. 单变量修改 → 3. 复测对比（同一指标）→ 4. 报告存 `ncuFile/`，结论写进 `docs/` 和 commit message。
-- Release 构建带 `-lineinfo`，ncu 能把 SASS 对应回 `GemmKernels.cu` 的源码行。
+- Release 构建带 `-lineinfo`，ncu 能把 SASS 对应回 `GemmG<N><Variant>.cu` 的源码行。
 
 ## 10. 注释
 

@@ -1,5 +1,8 @@
 add_library(gemm_kernels STATIC
-  GemmKernels.cu
+  GemmG0Naive.cu
+  GemmG1Smem.cu
+  GemmG2Dbuf.cu
+  GemmG3Streamk.cu
 )
 
 target_include_directories(gemm_kernels

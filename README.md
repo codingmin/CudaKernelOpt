@@ -23,7 +23,11 @@ CudaKernelOptExercise
 │   └── gemm/
 │       ├── CMakeLists.txt      # gemm_kernels / gemm_common 静态库，gemm / gemm_bench 可执行
 │       ├── GemmKernels.h       # 启动函数声明，纯 host 头
-│       ├── GemmKernels.cu      # 所有手写 kernel 和启动函数，device 代码只放这里
+│       ├── GemmCpAsync.cuh     # cp.async 的 inline __device__ 封装，g2 / g3 共用
+│       ├── GemmG0Naive.cu      # 每个 kernel 一个文件：常量、kernel、Launch 函数，device 代码只放这里
+│       ├── GemmG1Smem.cu
+│       ├── GemmG2Dbuf.cu
+│       ├── GemmG3Streamk.cu
 │       ├── GemmCommon.h/.cpp   # cuBLAS 参考、校验、计时，gemm 和 gemm_bench 共用，纯 host
 │       ├── GemmMain.cpp        # -> build/gemm，固定跑 1024 一组
 │       └── GemmBenchMain.cpp   # -> build/gemm_bench，可配置的 benchmark
@@ -73,7 +77,7 @@ CI（`.github/workflows/ci.yml`）在 ubuntu-24.04 上装 CUDA 12.8 apt 包和 `
 
 `g0_naive` 保留作为基线。所有版本在 1024³ 上以 `cublasSgemm`（8.5 TFLOPS）为目标，`g3_streamk` 到 110%，整体变化见下面的「性能变化」。
 
-新增 kernel：`GemmKernels.h` 加一行声明，`GemmKernels.cu` 加 kernel（命名 `g<N>_<variant>`）和启动函数 `Launch...`，`GemmCase::Kernels()` 注册一项并给出容差；在 `test/gemm/test_GemmKernels.cpp` 的 `kKernels` 里加一项，会自动跑 `kShapes` 的全部形状。
+新增 kernel：`GemmKernels.h` 加一行声明，新建 `GemmG<N><Variant>.cu` 放 kernel（命名 `g<N>_<variant>`）、它的常量和启动函数 `Launch...`，并加进 `src/gemm/CMakeLists.txt`，`GemmCase::Kernels()` 注册一项并给出容差；在 `test/gemm/test_GemmKernels.cpp` 的 `kKernels` 里加一项，会自动跑 `kShapes` 的全部形状。
 
 ```
 ./build/gemm                                   # 固定 1024 x 1024 x 1024，每个 kernel 校验一次 + 计时，不接受参数
