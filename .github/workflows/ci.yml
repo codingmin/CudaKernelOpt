@@ -33,6 +33,7 @@ jobs:
           -DCMAKE_BUILD_TYPE=Release
           -DCUDAKERNELOPTEXERCISE_BUILD_TESTS=ON
           -DCUDAToolkit_ROOT=/usr/local/cuda-12.8
+          -DCMAKE_CUDA_COMPILER=/usr/local/cuda-12.8/bin/nvcc
           -DCMAKE_CUDA_ARCHITECTURES=89
 
       - name: Build

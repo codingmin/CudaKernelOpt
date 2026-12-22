@@ -51,7 +51,7 @@ cmake --build build -j
 ./scripts/run_all.sh
 ```
 
-CI（`.github/workflows/ci.yml`）在 ubuntu-24.04 上装 CUDA 12.8 apt 包和 `libgtest-dev`，以 `-DCMAKE_CUDA_ARCHITECTURES=89` 构建，跑 `ctest`。runner 没有显卡，GPU 测试通过 `GpuTest` 基类自动 `GTEST_SKIP()`，CPU 测试照常执行。
+CI（`.github/workflows/ci.yml`）在 ubuntu-24.04 上装 CUDA 12.8 apt 包和 `libgtest-dev`，以 `-DCMAKE_CUDA_ARCHITECTURES=89` 构建，跑 `ctest`。apt 装的 `cuda-nvcc-12-8` 不在 PATH 里，也没有 `/usr/local/cuda` 软链，所以 Configure 显式传 `-DCMAKE_CUDA_COMPILER=/usr/local/cuda-12.8/bin/nvcc`（`CUDAToolkit_ROOT` 只对 `find_package(CUDAToolkit)` 生效，不参与编译器探测）。runner 没有显卡，GPU 测试通过 `GpuTest` 基类自动 `GTEST_SKIP()`，CPU 测试照常执行。
 
 ## GEMM
 
