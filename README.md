@@ -1,5 +1,5 @@
 # CudaKernelOpt
-Some Common Opeators From Naive to SOTA
+Some Common Operators From Naive to SOTA
 
 ## 目录
 
