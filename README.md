@@ -13,7 +13,8 @@ CudaKernelOptExercise
 │   ├── CPP_STYLE_GUIDE.md      # 编码规范（与 CVModelDeploy 一致，含本项目偏离项）
 │   ├── g0_naive.md             # g0_naive 的 ncu 分析
 │   ├── g1_smem.md              # g1_smem 的 ncu 分析
-│   └── g2_dbuf.md              # g2_dbuf 的 ncu 分析
+│   ├── g2_dbuf.md              # g2_dbuf 的 ncu 分析
+│   └── g3_streamk.md           # g3_streamk 的 ncu 分析
 ├── ncuFile/                    # ncu 报告（.ncu-repz，Nsight Compute 直接打开）
 ├── src/
 │   ├── common/
@@ -68,8 +69,9 @@ CI（`.github/workflows/ci.yml`）在 ubuntu-24.04 上装 CUDA 12.8 apt 包和 `
 | `g0_naive` | 一线程一输出，直接读全局内存，block 32 x 8 | 0.72 | `docs/g0_naive.md` |
 | `g1_smem` | 128 x 128 x 8 tile 经 float4 搬进 shared memory，256 线程每线程 8 x 8 寄存器块，单缓冲 | 6.32 | `docs/g1_smem.md` |
 | `g2_dbuf` | `cp.async` 双缓冲 + B 列交错映射，全局加载延迟被计算遮住，无 bank conflict | 8.00 | `docs/g2_dbuf.md` |
+| `g3_streamk` | stream-K 调度消除尾波，BK 16 + 三级 cp.async 流水盖住 DRAM 延迟 | 9.36 | `docs/g3_streamk.md` |
 
-`g0_naive` 保留作为基线。所有版本在 1024³ 上以 `cublasSgemm`（8.5 TFLOPS）为目标。
+`g0_naive` 保留作为基线。所有版本在 1024³ 上以 `cublasSgemm`（8.5 TFLOPS）为目标，`g3_streamk` 到 110%，整体变化见下面的「性能变化」。
 
 新增 kernel：`GemmKernels.h` 加一行声明，`GemmKernels.cu` 加 kernel（命名 `g<N>_<variant>`）和启动函数 `Launch...`，`GemmCase::Kernels()` 注册一项并给出容差；在 `test/gemm/test_GemmKernels.cpp` 的 `kKernels` 里加一项，会自动跑 `kShapes` 的全部形状。
 
@@ -103,3 +105,17 @@ ncu --set full --kernel-name regex:g1_smem --launch-skip 6 --launch-count 1 -o n
 ```
 
 第二条是 `docs/` 里各版分析用的采集方式：`./build/gemm` 固定 1024，`--launch-skip 6` 跳过 1 次校验 + 5 次 warmup，取第 1 次计时 launch。
+
+## 性能变化
+
+1024³ 取 `./build/gemm_bench --mnk 1024 --rounds 3` 的 med，4096³ 取 `./build/gemm_bench --rounds 3`，RTX 4060（24 SM，FP32 峰值 15.2 TFLOPS）。每版只针对上一版 ncu 实测的瓶颈，细节在 `docs/<kernel>.md`。
+
+| kernel | 消除的瓶颈 | 1024³ ms | 1024³ TFLOPS | 相对上一版 | 相对 cublas | 4096³ TFLOPS |
+|---|---|---|---|---|---|---|
+| `g0_naive` | 基线：每条 FFMA 配 2 次 LDG，L1TEX / LSU 97% | 3.001 | 0.72 | 1.00 | 0.08 | 0.63 |
+| `g1_smem` | L1TEX 饱和：shared memory 分块，加载 / 乘加比 1:4 | 0.341 | 6.30 | 8.80 | 0.74 | 4.18 |
+| `g2_dbuf` | 单缓冲的全局加载延迟（long_scoreboard 28%）、B 片段 bank conflict | 0.267 | 8.04 | 1.28 | 0.94 | 6.12 |
+| `g3_streamk` | 尾波（2.67 wave，SM active 88%）：stream-K 调度；BK 16 + 三级流水盖住 DRAM 延迟 | 0.229 | 9.36 | 1.17 | 1.10 | 6.22 |
+| `cublasSgemm` | 参考 | 0.252 | 8.53 | | 1.00 | 6.33 |
+
+1024³ 从 g0 到 g3 共 13 倍，g3 比 cublas 快 10%。g3 的 FMA 管线 60% 活跃、每 scheduler 0.60 FFMA/cycle（寄存器操作数带宽上限 0.65），寄存器分块的 FFMA 路径已经到顶；4096³ 各版本都在 6.2 TFLOPS 左右，受 DRAM 带宽限制，与 cublas 持平。

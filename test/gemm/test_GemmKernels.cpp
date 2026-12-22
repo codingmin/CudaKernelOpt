@@ -47,6 +47,7 @@ constexpr Kernel kKernels[] = {
     {"g0_naive", LaunchG0Naive},
     {"g1_smem", LaunchG1Smem},
     {"g2_dbuf", LaunchG2Dbuf},
+    {"g3_streamk", LaunchG3Streamk},
 };
 
 std::vector<Case> Cases() {
