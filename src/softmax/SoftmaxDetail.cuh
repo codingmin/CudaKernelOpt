@@ -108,7 +108,7 @@ template <typename E>
 void LaunchSplitWrite(const float* x, float* y, int cols, int chunks, size_t nb, const float* rm,
                       const float* rs);
 template <typename E>
-void LaunchReg(const float* x, float* y, int rows, int cols);
+void LaunchReg(const float* x, float* y, int rows, int cols, bool vec);
 
 void LaunchV0(const float* x, float* y, int rows, int cols);
 template <typename E>
@@ -131,6 +131,8 @@ template <typename E>
 void LaunchV10(const float* x, float* y, int rows, int cols);
 template <typename E>
 void LaunchV11(const float* x, float* y, int rows, int cols);
+template <typename E>
+void LaunchV12(const float* x, float* y, int rows, int cols);
 }  // namespace softmax_detail
 
 #endif

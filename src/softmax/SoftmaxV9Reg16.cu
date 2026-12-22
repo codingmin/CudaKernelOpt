@@ -10,7 +10,7 @@ void LaunchV9(const float* x, float* y, int rows, int cols) {
     LaunchV7<E>(x, y, rows, cols);
     return;
   }
-  LaunchReg<E>(x, y, rows, cols);
+  LaunchReg<E>(x, y, rows, cols, true);
 }
 
 template void LaunchV9<ExpStd>(const float*, float*, int, int);

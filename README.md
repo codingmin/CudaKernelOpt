@@ -14,7 +14,7 @@ CudaKernelOptExercise
 │   ├── CPP_STYLE_GUIDE.md      # 编码规范（与 CVModelDeploy 一致，含本项目偏离项）
 │   ├── g0_naive.md ~ g3_streamk.md        # GEMM 各版的 ncu 分析
 │   ├── relu_v0_naive.md ~ relu_opt1.md    # ReLU 各版的 ncu 分析
-│   ├── softmax_v0_naive.md ~ softmax_v11_tile_fused.md # Softmax 各版的 ncu 分析
+│   ├── softmax_v0_naive.md ~ softmax_v12_reg_scalar.md # Softmax 各版的 ncu 分析
 │   └── <op>_v<N>_<variant>.md             # 其他算子同一格式
 ├── ncuFile/                    # ncu 报告（<kernel>.ncu-repz，Nsight Compute 直接打开）
 ├── src/
@@ -52,7 +52,7 @@ CudaKernelOptExercise
 │   │   ├── SoftmaxKernels.h    # 启动函数声明，纯 host 头
 │   │   ├── SoftmaxDetail.cuh   # kernel 间共用的 inline __device__ 函数和 Launch 模板声明
 │   │   ├── SoftmaxV0Naive.cu   # 每个 kernel 一个文件，命名 softmax_v<N>_<variant>
-│   │   ├── ...                 # SoftmaxV1Smem ~ SoftmaxV11TileFused
+│   │   ├── ...                 # SoftmaxV1Smem ~ SoftmaxV12RegScalar
 │   │   ├── SoftmaxRef.cu       # 对标库 kernel：cuDNN / CUB / copy，HAS_<LIB> 宏保护
 │   │   ├── SoftmaxCommon.h/.cpp # 形状、校验、注册表，纯 host
 │   │   ├── SoftmaxMain.cpp     # -> build/softmax，固定 9 组形状
@@ -210,8 +210,9 @@ ncu --set full --kernel-name regex:relu_v2_float4 --launch-count 1 -f -o ncuFile
 | `softmax_v9_reg16` | 寄存器版上限 4096 -> 16384 列，每线程 16 个 float4 | 167 | 167 | 421 | `docs/softmax_v9_reg16.md` |
 | `softmax_v10_l2tile` | 按 8 MB 的 L2 块分块，块内 partial -> combine -> write，第二遍读命中 L2 | 217 | 167 | 421 | `docs/softmax_v10_l2tile.md` |
 | `softmax_v11_tile_fused` | combine 合进 write kernel 的 warp 0，每块 2 个 launch | 244 | 167 | 421 | `docs/softmax_v11_tile_fused.md` |
+| `softmax_v12_reg_scalar` | 寄存器版支持非 4 倍数列：每线程 4 个连续标量拼 float4 | 244 | 1045 | 320 | `docs/softmax_v12_reg_scalar.md` |
 
-三列取 `./build/softmax_bench -s 512x128256,12544x128,1024x1001 --rounds 3` 的 med：512x128256（526 MB，一行 513 KB 放不进 L2）走 DRAM，12544x128（13 MB）、1024x1001（8 MB）全在 24 MB L2 里。RTX 4060 显存实测 `copy` 249 GB/s，L2 驻留时 890 ~ 1020 GB/s。v0 在 DRAM 区间是 `copy` 的 51%（3 读 1 写 16n 字节），128 列只有 `copy` 的 17%（一个 block 256 线程只有 32 个有活干）。v1 把行搬进 shared memory，流量不变，负优化。v2 整行进寄存器 + float4，1024x2048 712 -> 1092 GB/s 等于 `copy`；非 4 倍数列走不了。v3 online 归约 2 读 1 写，512x128256 126 -> 167 GB/s。v4 128 列一个 warp 一行，12544x128 167 -> 965。v5 `__expf` 无收益。v6 2048 列分块，1x128256 98 -> 12 us，512x128256 流量不变。v7 子 warp 分组 + float4，12544x128 到 1045 GB/s，等于 `copy`。v8 每线程重复合并，负优化。v9 寄存器上限 16384 列，1024x16384 167 -> 251。v10 按 8 MB L2 分块，512x128256 167 -> 217。v11 combine 合进 write，512x128256 244 GB/s，`copy` 的 98%。负优化 v1 / v5 / v8 说明：DRAM 区间 smem 不改变流量，L2 区间 exp 不是瓶颈，合并不能按线程重复。
+三列取 `./build/softmax_bench -s 512x128256,12544x128,1024x1001 --rounds 3` 的 med：512x128256（526 MB，一行 513 KB 放不进 L2）走 DRAM，12544x128（13 MB）、1024x1001（8 MB）全在 24 MB L2 里。RTX 4060 显存实测 `copy` 249 GB/s，L2 驻留时 890 ~ 1020 GB/s。v0 在 DRAM 区间是 `copy` 的 51%（3 读 1 写 16n 字节），128 列只有 `copy` 的 17%（一个 block 256 线程只有 32 个有活干）。v1 把行搬进 shared memory，流量不变，负优化。v2 整行进寄存器 + float4，1024x2048 712 -> 1092 GB/s 等于 `copy`；非 4 倍数列走不了。v3 online 归约 2 读 1 写，512x128256 126 -> 167 GB/s。v4 128 列一个 warp 一行，12544x128 167 -> 965。v5 `__expf` 无收益。v6 2048 列分块，1x128256 98 -> 12 us，512x128256 流量不变。v7 子 warp 分组 + float4，12544x128 到 1045 GB/s，等于 `copy`。v8 每线程重复合并，负优化。v9 寄存器上限 16384 列，1024x16384 167 -> 251。v10 按 8 MB L2 分块，512x128256 167 -> 217。v11 combine 合进 write，512x128256 244 GB/s，`copy` 的 98%。v12 寄存器版标量路径，8192x8193 168 -> 249，1024x1001 反而 421 -> 320。负优化 v1 / v5 / v8 说明：DRAM 区间 smem 不改变流量，L2 区间 exp 不是瓶颈，合并不能按线程重复。v9 ~ v11 把 cols <= 16384 全部接管，12544x128 一度回退到 167 GB/s（K = 1 只有 32 个线程有活干），v12 起交还 v7。
 
 新增 kernel：`SoftmaxKernels.h` 加一行声明，新建 `SoftmaxV<N><Variant>.cu` 放 kernel（命名 `softmax_v<N>_<variant>`）、它的常量和启动函数 `Launch...`，并加进 `src/softmax/CMakeLists.txt`，`SoftmaxCase::Kernels()` 注册一项并给出容差；在 `test/softmax/test_SoftmaxKernels.cpp` 的 `kKernels` 里加一项，会自动跑全部形状、输入模式和运行模式。
 
@@ -219,7 +220,7 @@ ncu --set full --kernel-name regex:relu_v2_float4 --launch-count 1 -f -o ncuFile
 ./build/softmax                                   # 固定 9 组形状，每个 kernel 校验一次 + 计时，参数同 softmax_bench
 ./build/softmax --rounds 3 --csv
 ./build/softmax_bench                             # 默认 512x128256，校验 + 计时
-./build/softmax_bench -k softmax_v11_tile_fused   # 只跑指定的 kernel（逗号分隔）
+./build/softmax_bench -k softmax_v12_reg_scalar   # 只跑指定的 kernel（逗号分隔）
 ./build/softmax_bench -s 512x128256,1024x1001     # 多组 rows x cols
 ./build/softmax_bench --rounds 3                  # 多轮取最好
 ./build/softmax_bench --profile                   # 每个 kernel 只启动一次（给 ncu 用）
@@ -228,11 +229,11 @@ ncu --set full --kernel-name regex:relu_v2_float4 --launch-count 1 -f -o ncuFile
 表格列：`med_ms`、`min_ms`、`GB/s = rows x cols x 8 / med`（按 1 读 1 写的流量算）、`spread`、`relerr`（按容差归一化的最大误差，1.00 刚好通过）、`ok`。CSV 每行 `softmax,<kernel>,<shape>,med_ms,min_ms,gb_s,ok,spread,relerr`。
 
 ```
-ncu --set full --kernel-name regex:softmax --launch-count 1 -f -o ncuFile/softmax_v9_reg16 ./build/softmax_bench -k softmax_v9_reg16 -s 1024x16384 --profile
+ncu --set full --kernel-name regex:softmax --launch-count 1 -f -o ncuFile/softmax_v12_reg_scalar ./build/softmax_bench -k softmax_v12_reg_scalar -s 1024x1001 --profile
 ncu --set full --cache-control none --kernel-name regex:softmax --launch-count 3 -f -o ncuFile/softmax_v11_tile_fused ./build/softmax_bench -k softmax_v11_tile_fused -s 512x128256 --profile
 ```
 
-`docs/softmax_*.md` 里的 ncu 数据都按第一条命令采集（`-k`、`-s`、报告名换成对应版本）；v6 / v8 / v10 / v11 是多 kernel，用第二条：`--cache-control none` 让 write kernel 读到 partial 刚写过的 L2 块，`--launch-count 3` 抓齐一组 launch。ncu 每次回放前会清缓存，L2 驻留形状报告里的 DRAM 读是冷态数字，计时循环里的流量以 nsys 为准。`cnn_nchw_16x64x56x56` 上 `cub` 在本机 OOM（x / y / ref 2.5 GB + cub 的 exp 缓冲 0.8 GB，桌面占了 4 GB 显存），这一行没有数；`./build/softmax` 全量跑需要 7.4 GB 空闲显存，`scripts/run_all.sh` 只跑 `-k softmax_v11_tile_fused,cudnn,copy`。
+`docs/softmax_*.md` 里的 ncu 数据都按第一条命令采集（`-k`、`-s`、报告名换成对应版本）；v6 / v8 / v10 / v11 是多 kernel，用第二条：`--cache-control none` 让 write kernel 读到 partial 刚写过的 L2 块，`--launch-count 3` 抓齐一组 launch。ncu 每次回放前会清缓存，L2 驻留形状报告里的 DRAM 读是冷态数字，计时循环里的流量以 nsys 为准。`cnn_nchw_16x64x56x56` 上 `cub` 在本机 OOM（x / y / ref 2.5 GB + cub 的 exp 缓冲 0.8 GB，桌面占了 4 GB 显存），这一行没有数；`./build/softmax` 全量跑需要 7.4 GB 空闲显存，`scripts/run_all.sh` 只跑 `-k softmax_v12_reg_scalar,cudnn,copy`。
 
 ## 性能变化
 

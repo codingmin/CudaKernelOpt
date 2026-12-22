@@ -11,6 +11,7 @@ add_library(softmax_kernels STATIC
   SoftmaxV9Reg16.cu
   SoftmaxV10L2tile.cu
   SoftmaxV11TileFused.cu
+  SoftmaxV12RegScalar.cu
   SoftmaxRef.cu
 )
 
