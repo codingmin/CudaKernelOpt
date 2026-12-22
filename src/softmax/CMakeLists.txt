@@ -1,6 +1,7 @@
 add_library(softmax_kernels STATIC
   SoftmaxV0Naive.cu
   SoftmaxV1Smem.cu
+  SoftmaxV2RegFloat4.cu
   SoftmaxRef.cu
 )
 
