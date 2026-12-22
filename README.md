@@ -11,7 +11,8 @@ CudaKernelOptExercise
 ├── scripts/run_all.sh          # 配置 + 构建 + ctest + 跑一次 gemm
 ├── docs/
 │   ├── CPP_STYLE_GUIDE.md      # 编码规范（与 CVModelDeploy 一致，含本项目偏离项）
-│   └── g0_naive.md             # g0_naive 的 ncu 分析
+│   ├── g0_naive.md             # g0_naive 的 ncu 分析
+│   └── g1_smem.md              # g1_smem 的 ncu 分析
 ├── ncuFile/                    # ncu 报告（.ncu-repz，Nsight Compute 直接打开）
 ├── src/
 │   ├── common/
@@ -31,7 +32,7 @@ CudaKernelOptExercise
     ├── common/test_Bench.cpp
     └── gemm/
         ├── test_GemmCommon.cpp
-        └── test_GemmKernels.cpp  # 参数化形状测试：block 边界、非方阵、单行/单列、1024、4096
+        └── test_GemmKernels.cpp  # 每个 kernel x 形状的参数化测试：block 边界、非方阵、单行/单列、1024、4096
 ```
 
 ## 构建
@@ -59,9 +60,16 @@ CI（`.github/workflows/ci.yml`）在 ubuntu-24.04 上装 CUDA 12.8 apt 包和 `
 
 输入先四舍五入到 FP16 可表示的值再以 float 存储，手写 kernel 与 cuBLAS 之间的误差只来自乘加顺序；相对误差 = 最大绝对误差 / 参考结果最大值。cuBLAS 关闭 TF32，按列主序算行主序的 `C[N x M]^T = B^T x A^T`。`cublas*` 是参考本身，不参与校验。
 
-当前只有最朴素的版本 `g0_naive`：一个线程算一个输出元素，直接从全局内存读 A 的一行和 B 的一列，block 32 x 8。分析见 `docs/g0_naive.md`。
+按优化顺序逐版推进，每版一个 kernel、一份 ncu 报告（`ncuFile/<kernel>.ncu-repz`）和一份分析（`docs/<kernel>.md`），下一版只针对上一版 ncu 实测的瓶颈：
 
-新增 kernel：`GemmKernels.h` 加一行声明，`GemmKernels.cu` 加 kernel（命名 `g<N>_<variant>`）和启动函数 `Launch...`，`GemmCase::Kernels()` 注册一项并给出容差；在 `test/gemm/test_GemmKernels.cpp` 的 `kShapes` 里按需加形状。
+| kernel | 做法 | 1024³ TFLOPS | 分析 |
+|---|---|---|---|
+| `g0_naive` | 一线程一输出，直接读全局内存，block 32 x 8 | 0.72 | `docs/g0_naive.md` |
+| `g1_smem` | 128 x 128 x 8 tile 经 float4 搬进 shared memory，256 线程每线程 8 x 8 寄存器块，单缓冲 | 6.32 | `docs/g1_smem.md` |
+
+`g0_naive` 保留作为基线。所有版本在 1024³ 上以 `cublasSgemm`（8.5 TFLOPS）为目标。
+
+新增 kernel：`GemmKernels.h` 加一行声明，`GemmKernels.cu` 加 kernel（命名 `g<N>_<variant>`）和启动函数 `Launch...`，`GemmCase::Kernels()` 注册一项并给出容差；在 `test/gemm/test_GemmKernels.cpp` 的 `kKernels` 里加一项，会自动跑 `kShapes` 的全部形状。
 
 ```
 ./build/gemm                                   # 固定 1024 x 1024 x 1024，每个 kernel 校验一次 + 计时，不接受参数
@@ -89,4 +97,7 @@ ctest --test-dir build --output-on-failure     # 单元测试
 
 ```
 ncu --kernel-name regex:g0_naive ./build/gemm_bench -k g0_naive -s 2048 --profile
+ncu --set full --kernel-name regex:g1_smem --launch-skip 6 --launch-count 1 -o ncuFile/g1_smem ./build/gemm
 ```
+
+第二条是 `docs/` 里各版分析用的采集方式：`./build/gemm` 固定 1024，`--launch-skip 6` 跳过 1 次校验 + 5 次 warmup，取第 1 次计时 launch。

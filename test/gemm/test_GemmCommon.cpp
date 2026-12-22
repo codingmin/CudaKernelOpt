@@ -50,14 +50,18 @@ TEST(GemmCaseTest, DefaultStateIsEmpty) {
   EXPECT_NO_THROW(gemm.Destroy());
 }
 
-TEST(GemmCaseTest, KernelRegistryListsNaiveAndCublas) {
+TEST(GemmCaseTest, KernelRegistryStartsWithNaiveAndEndsWithCublas) {
   GemmCase gemm;
   std::vector<KernelDef> kernels = gemm.Kernels();
-  ASSERT_EQ(kernels.size(), 2u);
-  EXPECT_STREQ(kernels[0].name, "g0_naive");
-  EXPECT_DOUBLE_EQ(kernels[0].tol, 1e-5);
-  EXPECT_STREQ(kernels[1].name, "cublasSgemm");
-  EXPECT_DOUBLE_EQ(kernels[1].tol, 1e-5);
+  ASSERT_GE(kernels.size(), 2u);
+  EXPECT_STREQ(kernels.front().name, "g0_naive");
+  EXPECT_DOUBLE_EQ(kernels.front().tol, 1e-5);
+  EXPECT_STREQ(kernels.back().name, "cublasSgemm");
+  EXPECT_DOUBLE_EQ(kernels.back().tol, 1e-5);
+  for (size_t i = 1; i + 1 < kernels.size(); ++i) {
+    EXPECT_FALSE(IsReference(kernels[i])) << kernels[i].name;
+    EXPECT_DOUBLE_EQ(kernels[i].tol, 1e-5) << kernels[i].name;
+  }
 }
 
 TEST(GemmCaseTest, KernelDefDefaultsTolerance) {
@@ -156,11 +160,15 @@ TEST_F(GpuTest, VerifyKernelsPassesRegistryAndSkipsReference) {
   std::vector<const KernelDef*> selected = SelectKernels(Args{}, kernels);
   std::vector<KernelResult> results;
   EXPECT_EQ(VerifyKernels(gemm, selected, results), 0);
-  ASSERT_EQ(results.size(), 2u);
-  EXPECT_TRUE(results[0].ok);
-  EXPECT_GE(results[0].rel_err, 0.0);
-  EXPECT_TRUE(results[1].ok);
-  EXPECT_DOUBLE_EQ(results[1].rel_err, 0.0);
+  ASSERT_EQ(results.size(), selected.size());
+  for (size_t i = 0; i < results.size(); ++i) {
+    EXPECT_TRUE(results[i].ok) << selected[i]->name;
+    if (IsReference(*selected[i])) {
+      EXPECT_DOUBLE_EQ(results[i].rel_err, 0.0);
+    } else {
+      EXPECT_GE(results[i].rel_err, 0.0);
+    }
+  }
 }
 
 TEST_F(GpuTest, VerifyKernelsCountsBrokenKernel) {

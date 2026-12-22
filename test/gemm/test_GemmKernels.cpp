@@ -4,17 +4,31 @@
 
 #include <gtest/gtest.h>
 
+#include <vector>
+
 #include "GpuTest.h"
 #include "common/CudaCheck.h"
 #include "gemm/GemmCommon.h"
 
 namespace {
 
+using LaunchFn = void (*)(const float*, const float*, float*, int, int, int);
+
 struct Shape {
   int m;
   int n;
   int k;
   const char* name;
+};
+
+struct Kernel {
+  const char* name;
+  LaunchFn launch;
+};
+
+struct Case {
+  Shape shape;
+  Kernel kernel;
 };
 
 constexpr Shape kShapes[] = {
@@ -29,20 +43,36 @@ constexpr Shape kShapes[] = {
     {4096, 4096, 4096, "Square4096"},
 };
 
-class LaunchG0NaiveTest : public GpuTest, public ::testing::WithParamInterface<Shape> {};
+constexpr Kernel kKernels[] = {
+    {"g0_naive", LaunchG0Naive},
+    {"g1_smem", LaunchG1Smem},
+};
+
+std::vector<Case> Cases() {
+  std::vector<Case> cases;
+  for (const Kernel& kernel : kKernels) {
+    for (const Shape& shape : kShapes) {
+      cases.push_back({shape, kernel});
+    }
+  }
+  return cases;
+}
+
+class LaunchTest : public GpuTest, public ::testing::WithParamInterface<Case> {};
 
 }
 
-TEST_P(LaunchG0NaiveTest, MatchesCublasReference) {
+TEST_P(LaunchTest, MatchesCublasReference) {
+  const Case& test = GetParam();
   GemmCase gemm;
-  gemm.Init(Handle(), GetParam().m, GetParam().n, GetParam().k);
+  gemm.Init(Handle(), test.shape.m, test.shape.n, test.shape.k);
   CUDAKERNELOPTEXERCISE_CUDA_CHECK(cudaMemset(gemm.C(), 0, gemm.OutputBytes()));
-  LaunchG0Naive(gemm.A(), gemm.B(), gemm.C(), gemm.M(), gemm.N(), gemm.K());
+  test.kernel.launch(gemm.A(), gemm.B(), gemm.C(), gemm.M(), gemm.N(), gemm.K());
   CUDAKERNELOPTEXERCISE_CUDA_CHECK(cudaGetLastError());
-  EXPECT_TRUE(gemm.Verify("g0_naive", 1e-5)) << GetParam().name;
+  EXPECT_TRUE(gemm.Verify(test.kernel.name, 1e-5)) << test.kernel.name << " " << test.shape.name;
 }
 
-INSTANTIATE_TEST_SUITE_P(Shapes, LaunchG0NaiveTest, ::testing::ValuesIn(kShapes),
-                         [](const ::testing::TestParamInfo<Shape>& info) {
-                           return info.param.name;
+INSTANTIATE_TEST_SUITE_P(Kernels, LaunchTest, ::testing::ValuesIn(Cases()),
+                         [](const ::testing::TestParamInfo<Case>& info) {
+                           return std::string(info.param.kernel.name) + "_" + info.param.shape.name;
                          });
