@@ -120,6 +120,7 @@ bool SoftmaxCase::Verify(const char* name, double tol) {
 std::vector<OpKernelDef> SoftmaxCase::Kernels() const {
   return {
       {"softmax_v0_naive", [this] { LaunchSoftmaxV0Naive(m_x.Get(), m_y.Get(), m_rows, m_cols); }, 1},
+      {"softmax_v1_smem", [this] { LaunchSoftmaxV1Smem(m_x.Get(), m_y.Get(), m_rows, m_cols); }, 1},
 #ifdef CUDAKERNELOPTEXERCISE_HAS_CUDNN
       {"cudnn", [this] { LaunchCudnnSoftmax(m_x.Get(), m_y.Get(), m_rows, m_cols); }, 1, true},
 #endif

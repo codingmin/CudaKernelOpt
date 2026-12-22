@@ -43,6 +43,7 @@ struct Case {
 
 constexpr Kernel kKernels[] = {
     {"softmax_v0_naive", LaunchSoftmaxV0Naive, 1},
+    {"softmax_v1_smem", LaunchSoftmaxV1Smem, 1},
 };
 
 constexpr int kCols[] = {

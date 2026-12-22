@@ -111,6 +111,8 @@ template <typename E>
 void LaunchReg(const float* x, float* y, int rows, int cols);
 
 void LaunchV0(const float* x, float* y, int rows, int cols);
+template <typename E>
+void LaunchV1(const float* x, float* y, int rows, int cols);
 }  // namespace softmax_detail
 
 #endif

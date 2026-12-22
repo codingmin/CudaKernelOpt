@@ -2,6 +2,7 @@
 #define CUDAKERNELOPTEXERCISE_SOFTMAX_KERNELS_H_
 
 void LaunchSoftmaxV0Naive(const float* x, float* y, int rows, int cols);
+void LaunchSoftmaxV1Smem(const float* x, float* y, int rows, int cols);
 
 void LaunchCudnnSoftmax(const float* x, float* y, int rows, int cols);
 void LaunchCubSoftmax(const float* x, float* y, int rows, int cols);
