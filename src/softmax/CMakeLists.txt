@@ -4,6 +4,7 @@ add_library(softmax_kernels STATIC
   SoftmaxV2RegFloat4.cu
   SoftmaxV3Online.cu
   SoftmaxV4Warp.cu
+  SoftmaxV5Fastexp.cu
   SoftmaxRef.cu
 )
 
