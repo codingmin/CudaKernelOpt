@@ -14,7 +14,7 @@ CudaKernelOptExercise
 │   ├── CPP_STYLE_GUIDE.md      # 编码规范（与 CVModelDeploy 一致，含本项目偏离项）
 │   ├── g0_naive.md ~ g3_streamk.md        # GEMM 各版的 ncu 分析
 │   ├── relu_v0_naive.md ~ relu_opt1.md    # ReLU 各版的 ncu 分析
-│   ├── softmax_v0_naive.md ~ softmax_v2_reg_float4.md # Softmax 各版的 ncu 分析
+│   ├── softmax_v0_naive.md ~ softmax_v3_online.md # Softmax 各版的 ncu 分析
 │   └── <op>_v<N>_<variant>.md             # 其他算子同一格式
 ├── ncuFile/                    # ncu 报告（<kernel>.ncu-repz，Nsight Compute 直接打开）
 ├── src/
@@ -52,7 +52,7 @@ CudaKernelOptExercise
 │   │   ├── SoftmaxKernels.h    # 启动函数声明，纯 host 头
 │   │   ├── SoftmaxDetail.cuh   # kernel 间共用的 inline __device__ 函数和 Launch 模板声明
 │   │   ├── SoftmaxV0Naive.cu   # 每个 kernel 一个文件，命名 softmax_v<N>_<variant>
-│   │   ├── ...                 # SoftmaxV1Smem、SoftmaxV2RegFloat4
+│   │   ├── ...                 # SoftmaxV1Smem ~ SoftmaxV3Online
 │   │   ├── SoftmaxRef.cu       # 对标库 kernel：cuDNN / CUB / copy，HAS_<LIB> 宏保护
 │   │   ├── SoftmaxCommon.h/.cpp # 形状、校验、注册表，纯 host
 │   │   ├── SoftmaxMain.cpp     # -> build/softmax，固定 9 组形状
@@ -201,8 +201,9 @@ ncu --set full --kernel-name regex:relu_v2_float4 --launch-count 1 -f -o ncuFile
 | `softmax_v0_naive` | 一行一个 block，三遍循环直接读写全局内存，3 读 1 写 | 126 | 172 | 465 | `docs/softmax_v0_naive.md` |
 | `softmax_v1_smem` | 整行搬进 shared memory，后两遍读 smem，负优化 | 126 | 165 | 421 | `docs/softmax_v1_smem.md` |
 | `softmax_v2_reg_float4` | 整行进寄存器，float4 加载，三遍都在寄存器里做（cols <= 4096） | 126 | 167 | 421 | `docs/softmax_v2_reg_float4.md` |
+| `softmax_v3_online` | online softmax，边扫边维护 running max / sum，2 读 1 写 | 167 | 167 | 421 | `docs/softmax_v3_online.md` |
 
-三列取 `./build/softmax_bench -s 512x128256,12544x128,1024x1001 --rounds 3` 的 med：512x128256（526 MB，一行 513 KB 放不进 L2）走 DRAM，12544x128（13 MB）、1024x1001（8 MB）全在 24 MB L2 里。RTX 4060 显存实测 `copy` 249 GB/s，L2 驻留时 890 ~ 1020 GB/s。v0 在 DRAM 区间是 `copy` 的 51%（3 读 1 写 16n 字节），128 列只有 `copy` 的 17%（一个 block 256 线程只有 32 个有活干）。v1 把行搬进 shared memory，流量不变，负优化。v2 整行进寄存器 + float4，1024x2048 712 -> 1092 GB/s 等于 `copy`；非 4 倍数列走不了。
+三列取 `./build/softmax_bench -s 512x128256,12544x128,1024x1001 --rounds 3` 的 med：512x128256（526 MB，一行 513 KB 放不进 L2）走 DRAM，12544x128（13 MB）、1024x1001（8 MB）全在 24 MB L2 里。RTX 4060 显存实测 `copy` 249 GB/s，L2 驻留时 890 ~ 1020 GB/s。v0 在 DRAM 区间是 `copy` 的 51%（3 读 1 写 16n 字节），128 列只有 `copy` 的 17%（一个 block 256 线程只有 32 个有活干）。v1 把行搬进 shared memory，流量不变，负优化。v2 整行进寄存器 + float4，1024x2048 712 -> 1092 GB/s 等于 `copy`；非 4 倍数列走不了。v3 online 归约 2 读 1 写，512x128256 126 -> 167 GB/s。
 
 新增 kernel：`SoftmaxKernels.h` 加一行声明，新建 `SoftmaxV<N><Variant>.cu` 放 kernel（命名 `softmax_v<N>_<variant>`）、它的常量和启动函数 `Launch...`，并加进 `src/softmax/CMakeLists.txt`，`SoftmaxCase::Kernels()` 注册一项并给出容差；在 `test/softmax/test_SoftmaxKernels.cpp` 的 `kKernels` 里加一项，会自动跑全部形状、输入模式和运行模式。
 
@@ -210,7 +211,7 @@ ncu --set full --kernel-name regex:relu_v2_float4 --launch-count 1 -f -o ncuFile
 ./build/softmax                                   # 固定 9 组形状，每个 kernel 校验一次 + 计时，参数同 softmax_bench
 ./build/softmax --rounds 3 --csv
 ./build/softmax_bench                             # 默认 512x128256，校验 + 计时
-./build/softmax_bench -k softmax_v2_reg_float4    # 只跑指定的 kernel（逗号分隔）
+./build/softmax_bench -k softmax_v3_online        # 只跑指定的 kernel（逗号分隔）
 ./build/softmax_bench -s 512x128256,1024x1001     # 多组 rows x cols
 ./build/softmax_bench --rounds 3                  # 多轮取最好
 ./build/softmax_bench --profile                   # 每个 kernel 只启动一次（给 ncu 用）
@@ -219,10 +220,10 @@ ncu --set full --kernel-name regex:relu_v2_float4 --launch-count 1 -f -o ncuFile
 表格列：`med_ms`、`min_ms`、`GB/s = rows x cols x 8 / med`（按 1 读 1 写的流量算）、`spread`、`relerr`（按容差归一化的最大误差，1.00 刚好通过）、`ok`。CSV 每行 `softmax,<kernel>,<shape>,med_ms,min_ms,gb_s,ok,spread,relerr`。
 
 ```
-ncu --set full --kernel-name regex:softmax --launch-count 1 -f -o ncuFile/softmax_v2_reg_float4 ./build/softmax_bench -k softmax_v2_reg_float4 -s 4096x4096 --profile
+ncu --set full --kernel-name regex:softmax --launch-count 1 -f -o ncuFile/softmax_v3_online ./build/softmax_bench -k softmax_v3_online -s 1024x12288 --profile
 ```
 
-`docs/softmax_*.md` 里的 ncu 数据都按第一条命令采集（`-k`、`-s`、报告名换成对应版本）。`cnn_nchw_16x64x56x56` 上 `cub` 在本机 OOM（x / y / ref 2.5 GB + cub 的 exp 缓冲 0.8 GB，桌面占了 4 GB 显存），这一行没有数；`./build/softmax` 全量跑需要 7.4 GB 空闲显存，`scripts/run_all.sh` 只跑 `-k softmax_v2_reg_float4,cudnn,copy`。
+`docs/softmax_*.md` 里的 ncu 数据都按第一条命令采集（`-k`、`-s`、报告名换成对应版本）。`cnn_nchw_16x64x56x56` 上 `cub` 在本机 OOM（x / y / ref 2.5 GB + cub 的 exp 缓冲 0.8 GB，桌面占了 4 GB 显存），这一行没有数；`./build/softmax` 全量跑需要 7.4 GB 空闲显存，`scripts/run_all.sh` 只跑 `-k softmax_v3_online,cudnn,copy`。
 
 ## 性能变化
 

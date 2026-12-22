@@ -4,6 +4,7 @@
 void LaunchSoftmaxV0Naive(const float* x, float* y, int rows, int cols);
 void LaunchSoftmaxV1Smem(const float* x, float* y, int rows, int cols);
 void LaunchSoftmaxV2RegFloat4(const float* x, float* y, int rows, int cols);
+void LaunchSoftmaxV3Online(const float* x, float* y, int rows, int cols);
 
 void LaunchCudnnSoftmax(const float* x, float* y, int rows, int cols);
 void LaunchCubSoftmax(const float* x, float* y, int rows, int cols);
