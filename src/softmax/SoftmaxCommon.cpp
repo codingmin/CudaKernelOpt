@@ -126,6 +126,7 @@ std::vector<OpKernelDef> SoftmaxCase::Kernels() const {
       {"softmax_v4_warp", [this] { LaunchSoftmaxV4Warp(m_x.Get(), m_y.Get(), m_rows, m_cols); }, 1},
       {"softmax_v5_fastexp", [this] { LaunchSoftmaxV5Fastexp(m_x.Get(), m_y.Get(), m_rows, m_cols); }, 10},
       {"softmax_v6_split", [this] { LaunchSoftmaxV6Split(m_x.Get(), m_y.Get(), m_rows, m_cols); }, 1},
+      {"softmax_v7_warp_float4", [this] { LaunchSoftmaxV7WarpFloat4(m_x.Get(), m_y.Get(), m_rows, m_cols); }, 1},
 #ifdef CUDAKERNELOPTEXERCISE_HAS_CUDNN
       {"cudnn", [this] { LaunchCudnnSoftmax(m_x.Get(), m_y.Get(), m_rows, m_cols); }, 1, true},
 #endif
