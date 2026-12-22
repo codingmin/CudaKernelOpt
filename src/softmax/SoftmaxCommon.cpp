@@ -136,6 +136,7 @@ std::vector<OpKernelDef> SoftmaxCase::Kernels() const {
       {"softmax_v14_warp_interleave", [this] { LaunchSoftmaxV14WarpInterleave(m_x.Get(), m_y.Get(), m_rows, m_cols); }, 1},
       {"softmax_v15_warp_exact", [this] { LaunchSoftmaxV15WarpExact(m_x.Get(), m_y.Get(), m_rows, m_cols); }, 1},
       {"softmax_v16_reg_interleave", [this] { LaunchSoftmaxV16RegInterleave(m_x.Get(), m_y.Get(), m_rows, m_cols); }, 1},
+      {"softmax_opt1", [this] { LaunchSoftmaxOpt1(m_x.Get(), m_y.Get(), m_rows, m_cols); }, 1},
 #ifdef CUDAKERNELOPTEXERCISE_HAS_CUDNN
       {"cudnn", [this] { LaunchCudnnSoftmax(m_x.Get(), m_y.Get(), m_rows, m_cols); }, 1, true},
 #endif

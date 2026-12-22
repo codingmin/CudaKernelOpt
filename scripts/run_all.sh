@@ -22,4 +22,4 @@ echo "==== run relu ===="
 "$BUILD_DIR/relu"
 
 echo "==== run softmax ===="
-"$BUILD_DIR/softmax" -k softmax_v0_naive,cudnn,copy
+"$BUILD_DIR/softmax" -k softmax_opt1,cudnn,copy

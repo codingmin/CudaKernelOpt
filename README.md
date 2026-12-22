@@ -14,7 +14,7 @@ CudaKernelOptExercise
 │   ├── CPP_STYLE_GUIDE.md      # 编码规范（与 CVModelDeploy 一致，含本项目偏离项）
 │   ├── g0_naive.md ~ g3_streamk.md        # GEMM 各版的 ncu 分析
 │   ├── relu_v0_naive.md ~ relu_opt1.md    # ReLU 各版的 ncu 分析
-│   ├── softmax_v0_naive.md ~ softmax_v16_reg_interleave.md # Softmax 各版的 ncu 分析
+│   ├── softmax_v0_naive.md ~ softmax_opt1.md # Softmax 各版的 ncu 分析
 │   └── <op>_v<N>_<variant>.md             # 其他算子同一格式
 ├── ncuFile/                    # ncu 报告（<kernel>.ncu-repz，Nsight Compute 直接打开）
 ├── src/
@@ -52,7 +52,7 @@ CudaKernelOptExercise
 │   │   ├── SoftmaxKernels.h    # 启动函数声明，纯 host 头
 │   │   ├── SoftmaxDetail.cuh   # kernel 间共用的 inline __device__ 函数和 Launch 模板声明
 │   │   ├── SoftmaxV0Naive.cu   # 每个 kernel 一个文件，命名 softmax_v<N>_<variant>
-│   │   ├── ...                 # SoftmaxV1Smem ~ SoftmaxV16RegInterleave
+│   │   ├── ...                 # SoftmaxV1Smem ~ SoftmaxV16RegInterleave、SoftmaxOpt1
 │   │   ├── SoftmaxRef.cu       # 对标库 kernel：cuDNN / CUB / copy，HAS_<LIB> 宏保护
 │   │   ├── SoftmaxCommon.h/.cpp # 形状、校验、注册表，纯 host
 │   │   ├── SoftmaxMain.cpp     # -> build/softmax，固定 9 组形状
@@ -215,8 +215,9 @@ ncu --set full --kernel-name regex:relu_v2_float4 --launch-count 1 -f -o ncuFile
 | `softmax_v14_warp_interleave` | 标量路径改 lane 交错 `row[lane + 32j]`，一条 LDG.32 读连续 128 B | 244 | 1045 | 537 | `docs/softmax_v14_warp_interleave.md` |
 | `softmax_v15_warp_exact` | 槽数按 ceil(cols / 32) 精确取，没有 -inf 空槽，指令 -44% | 244 | 1045 | 536 | `docs/softmax_v15_warp_exact.md` |
 | `softmax_v16_reg_interleave` | 768 < cols <= 16384 一行一个 block，lane 交错标量进寄存器 | 244 | 1045 | 728 | `docs/softmax_v16_reg_interleave.md` |
+| `softmax_opt1` | 按 cols 分派：<= 128 v7，<= 768 v15，<= 16384 v16，否则 v11 | 244 | 1045 | 728 | `docs/softmax_opt1.md` |
 
-三列取 `./build/softmax_bench -s 512x128256,12544x128,1024x1001 --rounds 3` 的 med：512x128256（526 MB，一行 513 KB 放不进 L2）走 DRAM，12544x128（13 MB）、1024x1001（8 MB）全在 24 MB L2 里。RTX 4060 显存实测 `copy` 249 GB/s，L2 驻留时 890 ~ 1020 GB/s。v0 在 DRAM 区间是 `copy` 的 51%（3 读 1 写 16n 字节），128 列只有 `copy` 的 17%（一个 block 256 线程只有 32 个有活干）。v1 把行搬进 shared memory，流量不变，负优化。v2 整行进寄存器 + float4，1024x2048 712 -> 1092 GB/s 等于 `copy`；非 4 倍数列走不了。v3 online 归约 2 读 1 写，512x128256 126 -> 167 GB/s。v4 128 列一个 warp 一行，12544x128 167 -> 965。v5 `__expf` 无收益。v6 2048 列分块，1x128256 98 -> 12 us，512x128256 流量不变。v7 子 warp 分组 + float4，12544x128 到 1045 GB/s，等于 `copy`。v8 每线程重复合并，负优化。v9 寄存器上限 16384 列，1024x16384 167 -> 251。v10 按 8 MB L2 分块，512x128256 167 -> 217。v11 combine 合进 write，512x128256 244 GB/s，`copy` 的 98%。v12 寄存器版标量路径，8192x8193 168 -> 249，1024x1001 反而 421 -> 320。v13 129 ~ 1024 列一个 warp 一行，12544x129 162 -> 351。v14 标量路径 lane 交错，12544x129 692，1024x1001 537。v15 槽数精确，12544x129 903，cudnn 的 108%。v16 一行一个 block 的 lane 交错，1024x1001 728 GB/s，cudnn 的 2.2 倍。负优化 v1 / v5 / v8 说明：DRAM 区间 smem 不改变流量，L2 区间 exp 不是瓶颈，合并不能按线程重复。v9 ~ v11 把 cols <= 16384 全部接管，12544x128 一度回退到 167 GB/s（K = 1 只有 32 个线程有活干），v12 起交还 v7。
+三列取 `./build/softmax_bench -s 512x128256,12544x128,1024x1001 --rounds 3` 的 med：512x128256（526 MB，一行 513 KB 放不进 L2）走 DRAM，12544x128（13 MB）、1024x1001（8 MB）全在 24 MB L2 里。RTX 4060 显存实测 `copy` 249 GB/s，L2 驻留时 890 ~ 1020 GB/s。v0 在 DRAM 区间是 `copy` 的 51%（3 读 1 写 16n 字节），128 列只有 `copy` 的 17%（一个 block 256 线程只有 32 个有活干）。v1 把行搬进 shared memory，流量不变，负优化。v2 整行进寄存器 + float4，1024x2048 712 -> 1092 GB/s 等于 `copy`；非 4 倍数列走不了。v3 online 归约 2 读 1 写，512x128256 126 -> 167 GB/s。v4 128 列一个 warp 一行，12544x128 167 -> 965。v5 `__expf` 无收益。v6 2048 列分块，1x128256 98 -> 12 us，512x128256 流量不变。v7 子 warp 分组 + float4，12544x128 到 1045 GB/s，等于 `copy`。v8 每线程重复合并，负优化。v9 寄存器上限 16384 列，1024x16384 167 -> 251。v10 按 8 MB L2 分块，512x128256 167 -> 217。v11 combine 合进 write，512x128256 244 GB/s，`copy` 的 98%。v12 寄存器版标量路径，8192x8193 168 -> 249，1024x1001 反而 421 -> 320。v13 129 ~ 1024 列一个 warp 一行，12544x129 162 -> 351。v14 标量路径 lane 交错，12544x129 692，1024x1001 537。v15 槽数精确，12544x129 903，cudnn 的 108%。v16 一行一个 block 的 lane 交错，1024x1001 728 GB/s，cudnn 的 2.2 倍。opt1 按 cols 分派：<= 128 v7，<= 768 v15，<= 16384 v16，否则 v11；三列 244 / 1045 / 728 GB/s，等于 `copy` 的 98% / 100% / 82%，cudnn 的 2.5 / 1.0 / 2.2 倍。负优化 v1 / v5 / v8 说明：DRAM 区间 smem 不改变流量，L2 区间 exp 不是瓶颈，合并不能按线程重复。v9 ~ v11 把 cols <= 16384 全部接管，12544x128 一度回退到 167 GB/s（K = 1 只有 32 个线程有活干），v12 起交还 v7。
 
 新增 kernel：`SoftmaxKernels.h` 加一行声明，新建 `SoftmaxV<N><Variant>.cu` 放 kernel（命名 `softmax_v<N>_<variant>`）、它的常量和启动函数 `Launch...`，并加进 `src/softmax/CMakeLists.txt`，`SoftmaxCase::Kernels()` 注册一项并给出容差；在 `test/softmax/test_SoftmaxKernels.cpp` 的 `kKernels` 里加一项，会自动跑全部形状、输入模式和运行模式。
 
@@ -224,7 +225,7 @@ ncu --set full --kernel-name regex:relu_v2_float4 --launch-count 1 -f -o ncuFile
 ./build/softmax                                   # 固定 9 组形状，每个 kernel 校验一次 + 计时，参数同 softmax_bench
 ./build/softmax --rounds 3 --csv
 ./build/softmax_bench                             # 默认 512x128256，校验 + 计时
-./build/softmax_bench -k softmax_v16_reg_interleave# 只跑指定的 kernel（逗号分隔）
+./build/softmax_bench -k softmax_opt1             # 只跑指定的 kernel（逗号分隔）
 ./build/softmax_bench -s 512x128256,1024x1001     # 多组 rows x cols
 ./build/softmax_bench --rounds 3                  # 多轮取最好
 ./build/softmax_bench --profile                   # 每个 kernel 只启动一次（给 ncu 用）
@@ -237,7 +238,7 @@ ncu --set full --kernel-name regex:softmax --launch-count 1 -f -o ncuFile/softma
 ncu --set full --cache-control none --kernel-name regex:softmax --launch-count 3 -f -o ncuFile/softmax_v11_tile_fused ./build/softmax_bench -k softmax_v11_tile_fused -s 512x128256 --profile
 ```
 
-`docs/softmax_*.md` 里的 ncu 数据都按第一条命令采集（`-k`、`-s`、报告名换成对应版本）；v6 / v8 / v10 / v11 是多 kernel，用第二条：`--cache-control none` 让 write kernel 读到 partial 刚写过的 L2 块，`--launch-count 3` 抓齐一组 launch。ncu 每次回放前会清缓存，L2 驻留形状报告里的 DRAM 读是冷态数字，计时循环里的流量以 nsys 为准。`cnn_nchw_16x64x56x56` 上 `cub` 在本机 OOM（x / y / ref 2.5 GB + cub 的 exp 缓冲 0.8 GB，桌面占了 4 GB 显存），这一行没有数；`./build/softmax` 全量跑需要 7.4 GB 空闲显存，`scripts/run_all.sh` 只跑 `-k softmax_v16_reg_interleave,cudnn,copy`。
+`docs/softmax_*.md` 里的 ncu 数据都按第一条命令采集（`-k`、`-s`、报告名换成对应版本）；v6 / v8 / v10 / v11 是多 kernel，用第二条：`--cache-control none` 让 write kernel 读到 partial 刚写过的 L2 块，`--launch-count 3` 抓齐一组 launch。ncu 每次回放前会清缓存，L2 驻留形状报告里的 DRAM 读是冷态数字，计时循环里的流量以 nsys 为准。`cnn_nchw_16x64x56x56` 上 `cub` 在本机 OOM（x / y / ref 2.5 GB + cub 的 exp 缓冲 0.8 GB，桌面占了 4 GB 显存），这一行没有数；`./build/softmax` 全量跑需要 7.4 GB 空闲显存，`scripts/run_all.sh` 只跑 `-k softmax_opt1,cudnn,copy`。
 
 ## 性能变化
 
@@ -271,3 +272,33 @@ L2 区间取 `./build/relu_bench -s 802816 --rounds 5`，DRAM 区间取 `./build
 | `cudnn` | 参考 | 0.0082 | 784 | | 1.12 | 251 |
 
 L2 区间从 v0 到 opt1 共 1.28 倍，等于 `cub` 和 `memcpy`，比 cudnn 快 14%；DRAM 区间所有版本都是 251 GB/s，v0 已经到顶，剩下的 8% 是 `memcpy` 也拿不到的显存物理开销。v3 ~ v5 三个负优化说明：DRAM 瓶颈下 block 调度、ILP、缓存策略都不可见，向量化是唯一有效的手段。
+
+### SOFTMAX
+
+三列同上，取 `./build/softmax_bench -s 512x128256,12544x128,1024x1001 --rounds 3` 的 med。相对上一版取该版目标形状上的 GB/s 比值，目标形状不在这三列里的写在瓶颈一栏。每版只针对上一版 ncu 实测的瓶颈，细节在 `docs/softmax_<kernel>.md`。
+
+| kernel | 消除的瓶颈 | 512x128256 ms | GB/s | 12544x128 GB/s | 1024x1001 GB/s | 相对上一版 |
+|---|---|---|---|---|---|---|
+| `softmax_v0_naive` | 基线：3 读 1 写 16n 字节，DRAM 区间 `copy` 的 51%；128 列一个 block 256 线程只有 32 个有活干 | 4.177 | 126 | 172 | 465 | 1.00 |
+| `softmax_v1_smem` | 行进 shared memory：负优化，DRAM 区间流量不变，12544x128 慢 4% | 4.177 | 126 | 165 | 421 | 0.96 |
+| `softmax_v2_reg_float4` | 指令数：整行进寄存器 + float4，指令 -40%；1024x2048 712 -> 1092 GB/s | 4.177 | 126 | 167 | 421 | 1.53 |
+| `softmax_v3_online` | 128256 列的一次 DRAM 重读：online 归约，16n -> 12n 字节 | 3.153 | 167 | 167 | 421 | 1.32 |
+| `softmax_v4_warp` | 128 列的空闲线程 + block 归约：一个 warp 一行，指令 1391 万 -> 218 万 | 3.154 | 167 | 965 | 421 | 5.8 |
+| `softmax_v5_fastexp` | exp 指令：`__expf` 指令 -12%，无收益（min 持平） | 3.153 | 167 | 1032 | 425 | 1.07 |
+| `softmax_v6_split` | 128256 列一个 block 串行：2048 列分块，1x128256 98 -> 12 us；512x128256 流量不变 | 3.141 | 167 | 965 | 421 | 1.00 |
+| `softmax_v7_warp_float4` | 128 列的 load 指令数：子 warp 分组 + float4，L1 请求 50.2K -> 12.5K；25088x64 627 -> 1045 | 3.141 | 167 | 1045 | 421 | 1.08 |
+| `softmax_v8_split2` | launch 数：combine 合进 write，每线程重复合并 63 组，负优化 | 3.910 | 134 | 1045 | 421 | 0.80 |
+| `softmax_v9_reg16` | 8192 ~ 16384 列走分段的 2 读：寄存器上限提到 16 个 float4；1024x16384 167 -> 251 | 3.143 | 167 | 167 | 421 | 1.50 |
+| `softmax_v10_l2tile` | write 的 DRAM 重读：8 MB L2 分块，第二遍读命中 L2 | 2.423 | 217 | 167 | 421 | 1.30 |
+| `softmax_v11_tile_fused` | 每块 3 次 launch：combine 合进 write 的 warp 0 | 2.151 | 244 | 167 | 421 | 1.13 |
+| `softmax_v12_reg_scalar` | 非 4 倍数列走不了寄存器版：标量拼 float4；8192x8193 168 -> 249，1024x1001 反而 421 -> 320 | 2.151 | 244 | 1045 | 320 | 1.48 |
+| `softmax_v13_warp_multi` | 129 ~ 1024 列 K = 1 的空闲线程：一个 warp 一行；12544x129 162 -> 351，1024x1001 更慢 | 2.151 | 244 | 1045 | 237 | 2.2 |
+| `softmax_v14_warp_interleave` | 标量路径 4 倍 sector：lane 交错，一条 LDG.32 读 128 B；12544x129 351 -> 692 | 2.151 | 244 | 1045 | 537 | 2.0 |
+| `softmax_v15_warp_exact` | 空槽算 -inf 的指令：槽数按 ceil(cols / 32) 精确取，指令 -44%；12544x129 692 -> 903 | 2.151 | 244 | 1045 | 536 | 1.3 |
+| `softmax_v16_reg_interleave` | 768 列以上的 4 倍 sector：一行一个 block 的 lane 交错标量 | 2.151 | 244 | 1045 | 728 | 1.36 |
+| `softmax_opt1` | 按 cols 分派 | 2.151 | 244 | 1045 | 728 | |
+| `cudnn` | 参考 | 5.277 | 100 | 1043 | 325 | |
+| `cub` | 参考 | 6.222 | 84 | 92 | 195 | |
+| `copy` | roofline | 2.112 | 249 | 1019 | 890 | |
+
+512x128256 从 v0 到 opt1 1.94 倍，`copy` 的 98%、cudnn 的 2.5 倍；12544x128 6.1 倍，等于 `copy` 和 cudnn；1024x1001 1.57 倍，cudnn 的 2.2 倍，剩下的 18% 是两次 block 归约的同步和每元素 2 次 exp。三个负优化 v1 / v5 / v8 说明：DRAM 区间 smem 不改变流量，L2 区间 exp 不是瓶颈，合并不能按线程重复。v9 ~ v11 把 cols <= 16384 全部接管，12544x128 一度回退到 167 GB/s（K = 1 只有 32 个线程有活干），v12 起交还 v7。

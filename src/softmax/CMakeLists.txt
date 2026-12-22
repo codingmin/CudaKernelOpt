@@ -16,6 +16,7 @@ add_library(softmax_kernels STATIC
   SoftmaxV14WarpInterleave.cu
   SoftmaxV15WarpExact.cu
   SoftmaxV16RegInterleave.cu
+  SoftmaxOpt1.cu
   SoftmaxRef.cu
 )
 
