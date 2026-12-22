@@ -6,41 +6,53 @@ Some Common Operators From Naive to SOTA
 ```
 CudaKernelOptExercise
 ├── CMakeLists.txt              # 根构建：C++20/CUDA 20、Release 默认、告警选项、按需加 test/
+├── cmake/References.cmake      # 可选对标库：cuDNN / CUTLASS / CUB 探测，找不到就只编手写 kernel
 ├── .clang-format               # Google 基础 + 2 空格 + 100 列，配合 docs/CPP_STYLE_GUIDE.md
 ├── .github/workflows/ci.yml    # GitHub Actions：ubuntu-24.04 + CUDA 12.8，构建 + ctest
-├── scripts/run_all.sh          # 配置 + 构建 + ctest + 跑一次 gemm
+├── scripts/run_all.sh          # 配置 + 构建 + ctest + 跑一次 gemm / relu
 ├── docs/
 │   ├── CPP_STYLE_GUIDE.md      # 编码规范（与 CVModelDeploy 一致，含本项目偏离项）
-│   ├── g0_naive.md             # g0_naive 的 ncu 分析
-│   ├── g1_smem.md              # g1_smem 的 ncu 分析
-│   ├── g2_dbuf.md              # g2_dbuf 的 ncu 分析
-│   └── g3_streamk.md           # g3_streamk 的 ncu 分析
-├── ncuFile/                    # ncu 报告（.ncu-repz，Nsight Compute 直接打开）
+│   ├── g0_naive.md ~ g3_streamk.md        # GEMM 各版的 ncu 分析
+│   ├── relu_v0_naive.md                   # ReLU v0 的 ncu 分析
+│   └── <op>_v<N>_<variant>.md             # 其他算子同一格式
+├── ncuFile/                    # ncu 报告（<kernel>.ncu-repz，Nsight Compute 直接打开）
 ├── src/
-│   ├── common/
+│   ├── common/                 # 多算子共用的 harness
+│   │   ├── CMakeLists.txt
 │   │   ├── CudaCheck.h         # CUDAKERNELOPTEXERCISE_CUDA_CHECK 宏，失败抛 std::runtime_error
-│   │   └── Bench.h             # 命令行解析、计时、随机数据填充，纯 header
-│   └── gemm/
-│       ├── CMakeLists.txt      # gemm_kernels / gemm_common 静态库，gemm / gemm_bench 可执行
-│       ├── GemmKernels.h       # 启动函数声明，纯 host 头
-│       ├── GemmCpAsync.cuh     # cp.async 的 inline __device__ 封装，g2 / g3 共用
-│       ├── GemmG0Naive.cu      # 每个 kernel 一个文件：常量、kernel、Launch 函数，device 代码只放这里
-│       ├── GemmG1Smem.cu
-│       ├── GemmG2Dbuf.cu
-│       ├── GemmG3Streamk.cu
-│       ├── GemmCommon.h/.cpp   # cuBLAS 参考、校验、计时，gemm 和 gemm_bench 共用，纯 host
-│       ├── GemmMain.cpp        # -> build/gemm，固定跑 1024 一组
-│       └── GemmBenchMain.cpp   # -> build/gemm_bench，可配置的 benchmark
+│   │   ├── Bench.h             # 命令行解析、计时、随机数据填充，纯 header
+│   │   ├── OpBench.h           # OpKernelDef 注册、校验、计时、CSV 输出，算子只需提供 Case，纯 header
+│   │   ├── DeviceBuffer.h      # RAII 设备缓冲（Alloc / Upload / Download / FillNan）
+│   │   └── CudnnHandle.h/.cpp  # cuDNN 句柄与描述符 RAII，cudnn_handle 静态库
+│   ├── gemm/                   # C[M x N] = A * B，对标 cuBLAS
+│   │   ├── CMakeLists.txt      # gemm_kernels / gemm_common 静态库，gemm / gemm_bench 可执行
+│   │   ├── GemmKernels.h       # 启动函数声明，纯 host 头
+│   │   ├── GemmCpAsync.cuh     # cp.async 的 inline __device__ 封装，g2 / g3 共用
+│   │   ├── GemmG0Naive.cu      # 每个 kernel 一个文件：常量、kernel、Launch 函数，device 代码只放这里
+│   │   ├── GemmG1Smem.cu
+│   │   ├── GemmG2Dbuf.cu
+│   │   ├── GemmG3Streamk.cu
+│   │   ├── GemmCommon.h/.cpp   # cuBLAS 参考、校验、计时，gemm 和 gemm_bench 共用，纯 host
+│   │   ├── GemmMain.cpp        # -> build/gemm，固定跑 1024 一组
+│   │   └── GemmBenchMain.cpp   # -> build/gemm_bench，可配置的 benchmark
+│   └── relu/                   # y = max(x, 0)，对标 cuDNN / Thrust / CUB
+│       ├── CMakeLists.txt      # relu_kernels / relu_common 静态库，relu / relu_bench 可执行
+│       ├── ReluKernels.h       # 启动函数声明，纯 host 头
+│       ├── ReluDetail.cuh      # kernel 间共用的 inline __device__ 函数
+│       ├── ReluV0Naive.cu      # 每个 kernel 一个文件，命名 relu_v<N>_<variant>
+│       ├── ReluScalar.cu       # 多版本共用的回退 kernel（未对齐指针）
+│       ├── ReluRef.cu          # 对标库 kernel：cuDNN / Thrust / CUB / copy / memcpy，HAS_<LIB> 宏保护
+│       ├── ReluCommon.h/.cpp   # 形状、校验、注册表，纯 host
+│       ├── ReluMain.cpp        # -> build/relu，固定 8 组形状
+│       └── ReluBenchMain.cpp   # -> build/relu_bench，可配置的 benchmark
 └── test/                       # GoogleTest，目录与 src/ 一一对应
     ├── CMakeLists.txt          # CudaKernelOptExerciseTests 可执行，注册给 ctest
     ├── main.cpp                # gtest main
     ├── GpuTest.h               # GPU 测试基类，无显卡时 GTEST_SKIP
-    ├── common/test_Bench.cpp
-    └── gemm/
-        ├── test_GemmCommon.cpp
-        └── test_GemmKernels.cpp  # 每个 kernel x 形状的参数化测试：block 边界、非方阵、单行/单列、1024、4096
+    ├── common/                 # test_Bench / test_DeviceBuffer / test_OpBench
+    ├── gemm/                   # test_GemmCommon / test_GemmKernels
+    └── relu/                   # test_ReluCommon / test_ReluKernels：每个 kernel x 形状 x 输入模式 x 对齐模式的参数化测试
 ```
-
 ## 构建
 
 依赖 CUDA Toolkit（含 nvcc 和 cuBLAS）、CMake >= 3.28、GoogleTest（Ubuntu：`sudo apt install libgtest-dev`）。
@@ -52,13 +64,28 @@ cmake --build build -j
 
 可执行文件输出到 `build/` 根目录，测试可执行在 `build/test/`。默认按本机显卡的架构编译（`CMAKE_CUDA_ARCHITECTURES=native`）；没有显卡的机器上用 `-DCMAKE_CUDA_ARCHITECTURES=89` 之类的值指定架构。Release 构建带 `-lineinfo`，ncu 能把 SASS 对应回源码行。`-DCUDAKERNELOPTEXERCISE_BUILD_TESTS=OFF` 可跳过测试（此时不需要 GoogleTest）。
 
-一键脚本（首次会自动配置，之后增量构建、跑 ctest 和 gemm）：
+对标库是可选的（`cmake/References.cmake`）：cuDNN、CUTLASS 在 `third_party/<lib>`（symlink，已 gitignore）或 `-DCUDAKERNELOPTEXERCISE_<LIB>_ROOT=<dir>` 下找，CUB 来自 CUDA Toolkit 自带的 CCCL，用 `check_source_compiles` 探测。找到的库以 `CUDAKERNELOPTEXERCISE_HAS_<LIB>` 宏打开对应的参考 kernel，找不到就不编，benchmark 表里少几行参考，手写 kernel 和 `memcpy` 不受影响。
+
+```
+ln -s /path/to/cudnn third_party/cudnn        # 含 include/cudnn.h、lib/libcudnn.so
+ln -s /path/to/cutlass third_party/cutlass    # header-only
+```
+
+一键脚本（首次会自动配置，之后增量构建、跑 ctest 和各算子的固定形状回归）：
 
 ```
 ./scripts/run_all.sh
 ```
 
 CI（`.github/workflows/ci.yml`）在 ubuntu-24.04 上装 CUDA 12.8 apt 包和 `libgtest-dev`，以 `-DCMAKE_CUDA_ARCHITECTURES=89` 构建，跑 `ctest`。apt 装的 `cuda-nvcc-12-8` 不在 PATH 里，也没有 `/usr/local/cuda` 软链，所以 Configure 显式传 `-DCMAKE_CUDA_COMPILER=/usr/local/cuda-12.8/bin/nvcc`（`CUDAToolkit_ROOT` 只对 `find_package(CUDAToolkit)` 生效，不参与编译器探测）。runner 没有显卡，GPU 测试通过 `GpuTest` 基类自动 `GTEST_SKIP()`，CPU 测试照常执行。
+
+## 多算子共用的 harness
+
+`src/common/`：gemm 之外算子的通用部分，`<Op>Common.h/.cpp` 只需提供一个 Case 类（`Kernels()` 返回 `OpKernelDef` 列表、`ClearOutput()`、`Verify(name, tol)`、`RelErr()`、`Metric()`），`RunOpCase` 负责选择 kernel、校验、计时和表格 / CSV 输出。
+
+- `OpKernelDef{name, fn, tol, is_ref, check}`：`is_ref` 的 kernel 不校验（库参考本身），`check = false` 的只计时（roofline）。
+- `--rounds N` 多轮交错计时取最好的一轮，屏蔽桌面负载的突发干扰；`spread = 最差一轮的 med / 最好一轮的 med`。
+- 命令行：`-k` 选 kernel，`-s` 规模，`--iters/--warmup`，`--csv`，`--nocheck`，`--profile`（每个 kernel 只启动一次，给 ncu 用）。
 
 ## GEMM
 
@@ -109,6 +136,38 @@ ncu --set full --kernel-name regex:g1_smem --launch-skip 6 --launch-count 1 -o n
 ```
 
 第二条是 `docs/` 里各版分析用的采集方式：`./build/gemm` 固定 1024，`--launch-skip 6` 跳过 1 次校验 + 5 次 warmup，取第 1 次计时 launch。
+
+## RELU
+
+`src/relu/`：y = max(x, 0)，FP32，n 个元素没有数据复用，读写 8n 字节，是纯带宽算子。以 cuDNN `cudnnActivationForward`、Thrust `transform`、CUB `DeviceTransform` 为库参考，`memcpy` D2D 和手写 `copy` 为 roofline。手写 kernel 与参考逐元素精确相等（容差 0）。`cudnn` / `thrust` / `cub` / `copy` / `memcpy` 都是参考，不参与校验。
+
+固定 8 组形状覆盖三个区间：`llm_1x4096`、`llm_8x4096` 小于 32 KB 是启动延迟主导；`cnn_1x64x56x56`（1.6 MB）、`cnn_1x256x56x56`（6.4 MB）读写全在 24 MB L2 里；`cnn_16x256x56x56`（102 MB）、`llm_4096x4096`（64 MB）、`gen_16M`、`gen_64M` 走 DRAM。
+
+| kernel | 做法 | L2 区间 GB/s | DRAM 区间 GB/s | 分析 |
+|---|---|---|---|---|
+| `relu_v0_naive` | 一线程一元素，`x > 0 ? x : 0` | 697 | 251 | `docs/relu_v0_naive.md` |
+
+L2 区间取 `cnn_1x256x56x56`（`./build/relu_bench -s 802816 --rounds 5`），DRAM 区间取 `gen_64M`。RTX 4060 显存理论 272 GB/s，`memcpy` 实测 251 GB/s（92%）；v0 在 DRAM 区间已经等于 `memcpy`，优化空间只在 L2 区间。
+
+新增 kernel：`ReluKernels.h` 加一行声明，新建 `ReluV<N><Variant>.cu` 放 kernel（命名 `relu_v<N>_<variant>`）和启动函数 `LaunchRelu...`，加进 `src/relu/CMakeLists.txt`，`ReluCase::Kernels()` 注册一项并给出容差；在 `test/relu/test_ReluKernels.cpp` 的 `kKernels` 里加一项，会自动跑 `kShapes` 的全部形状。
+
+```
+./build/relu                                    # 固定 8 组形状，每个 kernel 校验一次 + 计时，参数同 relu_bench
+./build/relu --rounds 3 --csv
+./build/relu_bench                              # 默认 n = 2^26，校验 + 计时
+./build/relu_bench -k relu_v0_naive            # 只跑指定的 kernel（逗号分隔）
+./build/relu_bench -s 802816,67108864           # 多组 n
+./build/relu_bench --rounds 5                   # 多轮取最好
+./build/relu_bench --profile                    # 每个 kernel 只启动一次（给 ncu 用）
+```
+
+表格列：`med_ms`、`min_ms`、`GB/s = 8n / med`、`spread`、`relerr`（手写 kernel 恒为 0）、`ok`。CSV 每行 `relu,<kernel>,<n>,med_ms,min_ms,gb_s,ok,spread,relerr`。
+
+```
+ncu --set full --kernel-name regex:relu_v0_naive --launch-count 1 -f -o ncuFile/relu_v0_naive ./build/relu_bench -k relu_v0_naive -s 67108864 --profile
+```
+
+`docs/relu_*.md` 里的 ncu 数据都按这条命令采集（`-k`、`-s`、报告名换成对应版本），DRAM 区间用 `-s 67108864`。
 
 ## 性能变化
 

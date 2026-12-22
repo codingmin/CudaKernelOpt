@@ -28,7 +28,11 @@ add_compile_options(
 
 find_package(CUDAToolkit REQUIRED)
 
+include(${PROJECT_SOURCE_DIR}/cmake/References.cmake)
+
+add_subdirectory(src/common)
 add_subdirectory(src/gemm)
+add_subdirectory(src/relu)
 
 option(CUDAKERNELOPTEXERCISE_BUILD_TESTS "Build unit tests" ON)
 if(CUDAKERNELOPTEXERCISE_BUILD_TESTS)

@@ -17,3 +17,6 @@ ctest --test-dir "$BUILD_DIR" --output-on-failure
 
 echo "==== run gemm ===="
 "$BUILD_DIR/gemm"
+
+echo "==== run relu ===="
+"$BUILD_DIR/relu"

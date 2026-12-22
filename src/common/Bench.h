@@ -22,6 +22,7 @@ struct Timing {
 struct Args {
   std::string kernels = "all";
   std::vector<long> sizes;
+  std::vector<std::string> size_labels;
   int iters = 30;
   int warmup = 5;
   bool profile = false;
@@ -97,7 +98,9 @@ inline Args ParseArgs(int argc, char** argv) {
         if (comma == std::string::npos) {
           comma = value.size();
         }
-        args.sizes.push_back(std::atol(value.substr(pos, comma - pos).c_str()));
+        std::string token = value.substr(pos, comma - pos);
+        args.sizes.push_back(std::atol(token.c_str()));
+        args.size_labels.push_back(token);
         pos = comma + 1;
       }
     } else if (key == "--iters") {
